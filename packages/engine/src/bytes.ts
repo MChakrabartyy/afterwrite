@@ -32,3 +32,20 @@ export function preview(bytes: Uint8Array, start: number, end: number, limit = 1
 export const hex = (bytes: Uint8Array) => Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(' ')
 
 export const plural = (count: number, word: string) => `${count.toLocaleString('en')} ${word}${count === 1 ? '' : 's'}`
+
+/**
+ * Limits how much a reader spends on places that only look like the start of a record.
+ * Without it, a file built for the purpose takes time that grows with the square of its size.
+ */
+export class Budget {
+  #left: number
+  constructor(bytes: Uint8Array) { this.#left = 16 * bytes.length + 1024 * 1024 }
+  spend(amount: number): boolean {
+    this.#left -= amount
+    return this.#left > 0
+  }
+  get spent(): boolean { return this.#left <= 0 }
+  get note(): string {
+    return this.spent ? ' Afterwrite stopped looking for readable data after this, because too much of it only looks like a record.' : ''
+  }
+}

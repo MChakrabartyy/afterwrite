@@ -2,7 +2,7 @@
 //   File header, 24 bytes:   "AWLOG\0\0\1", first record number u64, CRC-32 of those 16 bytes, 4 zeros
 //   Record header, 24 bytes: marker, payload length u32, record number u64, kind u8, 3 zeros, CRC-32
 // A record's CRC-32 covers the first 20 bytes of its header and the whole payload.
-import { allZero, join, preview, startsWith, view } from '../bytes.ts'
+import { allZero, Budget, join, preview, startsWith, view } from '../bytes.ts'
 import { crc32 } from '../crc32.ts'
 import { Scan, unit, UnreadableFile, type Format, type Unit } from '../model.ts'
 
@@ -56,11 +56,14 @@ function readRecord(bytes: Uint8Array, at: number): { end: number; number: bigin
   return { end, number: data.getBigUint64(at + 8, true) }
 }
 
-function findNext(bytes: Uint8Array, from: number, after: bigint): number {
+/** The next whole record, or the end of the file. Checking false starts uses up the budget. */
+function findNext(bytes: Uint8Array, from: number, after: bigint, budget: Budget): number {
   for (let at = bytes.indexOf(MARKER[0], from); at >= 0; at = bytes.indexOf(MARKER[0], at + 1)) {
     if (!markerAt(bytes, at)) continue
     const record = readRecord(bytes, at)
     if ('end' in record && record.number > after) return at
+    // Only a wrong checksum means that the whole payload was read.
+    if ('reason' in record && !record.cutOff && !budget.spend(Math.min(view(bytes).getUint32(at + 4, true), bytes.length))) break
   }
   return bytes.length
 }
@@ -79,13 +82,14 @@ function scan(bytes: Uint8Array): Scan {
   const units: Unit[] = []
   let position = HEADER
   let stopped = false
+  const budget = new Budget(bytes)
   while (position < bytes.length) {
     const start = position
     const record = readRecord(bytes, start)
     if ('reason' in record) {
-      position = findNext(bytes, start + 1, expected - 1n)
-      const torn = record.cutOff && position === bytes.length
-      units.push(unit(start, position, torn ? 'unfinished' : 'damaged', { reason: record.reason }))
+      position = findNext(bytes, start + 1, expected - 1n, budget)
+      const torn = record.cutOff && position === bytes.length && !budget.spent
+      units.push(unit(start, position, torn ? 'unfinished' : 'damaged', { reason: record.reason + budget.note }))
       stopped = true
       continue
     }

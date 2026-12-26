@@ -5,6 +5,8 @@ import { mergeIntoDatabase, sqliteWal } from './formats/sqliteWal.ts'
 import { Scan, UnreadableFile, type Format, type FormatName } from './model.ts'
 
 export * from './model.ts'
+export { crashAt, crashSteps, headline, report, type CrashPoint, type Report } from './report.ts'
+export { plural } from './bytes.ts'
 
 export const FORMATS: readonly Format[] = [sqliteWal, redisAof, awlog, jsonl]
 

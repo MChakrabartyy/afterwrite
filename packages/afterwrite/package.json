@@ -3,8 +3,17 @@
   "version": "0.1.0",
   "description": "Find where a crashed log's last good write ends, and save a clean copy.",
   "type": "module",
-  "engines": { "node": ">=22.18" },
-  "bin": { "afterwrite": "./src/cli.ts" },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "afterwrite": "./src/cli.ts"
+  },
   "exports": "./src/log.ts",
-  "dependencies": { "@afterwrite/engine": "0.1.0" }
+  "dependencies": {
+    "@afterwrite/engine": "0.1.0",
+    "@afterwrite/tools": "0.1.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "zod": "^4.0.0"
+  }
 }

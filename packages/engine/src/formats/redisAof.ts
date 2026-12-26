@@ -1,6 +1,6 @@
 // Redis append-only file: a list of commands in the Redis protocol. Redis drops a whole
 // transaction when its EXEC is missing, so MULTI to EXEC is one unit here too.
-import { join, plural, preview, startsWith } from '../bytes.ts'
+import { Budget, join, plural, preview, startsWith } from '../bytes.ts'
 import { Scan, unit, UnreadableFile, type Format, type Unit } from '../model.ts'
 
 const [STAR, DOLLAR, HASH, CR, LF] = [42, 36, 35, 13, 10]
@@ -28,7 +28,7 @@ function readCount(bytes: Uint8Array, at: number, mark: number): { value: number
   return { value, next: p + 2 }
 }
 
-function readCommand(bytes: Uint8Array, at: number): Command | Problem {
+function readCommand(bytes: Uint8Array, at: number, budget?: Budget): Command | Problem {
   const words = readCount(bytes, at, STAR)
   if ('reason' in words) return words
   if (!words.value) return wrong('A command has no words in it.')
@@ -36,6 +36,7 @@ function readCommand(bytes: Uint8Array, at: number): Command | Problem {
   let verbAt = 0
   let verbEnd = 0
   for (let i = 0; i < words.value; i++) {
+    if (budget && !budget.spend(8)) return cutOff
     const length = readCount(bytes, next, DOLLAR)
     if ('reason' in length) return length
     const end = length.next + length.value
@@ -48,9 +49,9 @@ function readCommand(bytes: Uint8Array, at: number): Command | Problem {
 }
 
 /** The next place where a whole command can be read, or the end of the file. */
-function findNext(bytes: Uint8Array, from: number): number {
-  for (let at = bytes.indexOf(STAR, from); at >= 0; at = bytes.indexOf(STAR, at + 1)) {
-    if (isDigit(bytes[at + 1]) && !('reason' in readCommand(bytes, at))) return at
+function findNext(bytes: Uint8Array, from: number, budget: Budget): number {
+  for (let at = bytes.indexOf(STAR, from); at >= 0 && !budget.spent; at = bytes.indexOf(STAR, at + 1)) {
+    if (isDigit(bytes[at + 1]) && !('reason' in readCommand(bytes, at, budget))) return at
   }
   return bytes.length
 }
@@ -67,6 +68,7 @@ function scan(bytes: Uint8Array): Scan {
   let position = 0
   let stopped = false
   let sinceDamage = 0
+  const budget = new Budget(bytes)
   let open: { start: number; parts: number } | undefined
   const good = () => (stopped ? 'readable' : 'safe')
   const fail = (u: Unit) => {
@@ -97,10 +99,10 @@ function scan(bytes: Uint8Array): Scan {
     }
     const command = readCommand(bytes, start)
     if ('reason' in command) {
-      position = findNext(bytes, start + 1)
+      position = findNext(bytes, start + 1, budget)
       abandon(start)
-      const torn = command.cutOff && position === bytes.length
-      fail(unit(start, position, torn ? 'unfinished' : 'damaged', { reason: command.reason }))
+      const torn = command.cutOff && position === bytes.length && !budget.spent
+      fail(unit(start, position, torn ? 'unfinished' : 'damaged', { reason: command.reason + budget.note }))
       continue
     }
     position = command.end

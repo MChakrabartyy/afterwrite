@@ -140,3 +140,25 @@ test('dropping every record still continues the numbering', () => {
   expect(again.append('order 3')).toBe(3)
   again.close()
 })
+
+test('a last record that arrived with holes in it is trimmed, saved and explained', () => {
+  const { path, bytes } = sample(3)
+  bytes.fill(0, bytes.length - 4)
+  writeFileSync(path, bytes)
+  const log = openLog(path)
+  expect(log.recovered).toMatchObject({ bytes: 31, reason: 'This record does not match its checksum.' })
+  log.close()
+  expect(texts(path)).toEqual(['order 1', 'order 2'])
+})
+
+test('a lock from before a restart does not count, even with the same process id', () => {
+  const { path } = sample(1)
+  writeFileSync(`${path}.lock`, `${process.pid} 1000`)
+  expect(texts(path)).toEqual(['order 1'])
+})
+
+test('a lock that is not filled in yet belongs to a program that is just opening the log', () => {
+  const { path } = sample(1)
+  writeFileSync(`${path}.lock`, '')
+  expect(() => openLog(path)).toThrow(/already open/)
+})
