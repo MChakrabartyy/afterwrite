@@ -1,0 +1,10 @@
+{
+  "name": "afterwrite",
+  "version": "0.1.0",
+  "description": "Find where a crashed log's last good write ends, and save a clean copy.",
+  "type": "module",
+  "engines": { "node": ">=22.18" },
+  "bin": { "afterwrite": "./src/cli.ts" },
+  "exports": "./src/log.ts",
+  "dependencies": { "@afterwrite/engine": "0.1.0" }
+}
