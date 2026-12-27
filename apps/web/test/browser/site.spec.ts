@@ -82,6 +82,19 @@ test('a SQLite log goes back into its database, and SQLite accepts it', async ({
   const { n } = db.prepare('SELECT count(*) AS n FROM orders').get() as { n: number }
   db.close()
   await expect(page.getByText('its integrity check passed')).toContainText(`orders has ${n} rows`)
+  await expect(page.getByRole('heading', { name: 'Put it back' })).toBeVisible()
+})
+
+test('the two ways to recover a database are compared row by row', async ({ page }) => {
+  await page.goto('/open/recover?sample=orders.db-wal')
+  await page.getByRole('button', { name: 'Use the example’s orders.db' }).click()
+  const compare = page.locator('.compare')
+  await expect(compare.getByRole('heading', { name: 'What the choice changes' })).toBeVisible()
+  await expect(compare).toContainText('integrity check passes for both')
+  await expect(compare.getByText('Only if you keep what comes after').first()).toBeVisible()
+  expect(await compare.locator('tbody tr').count()).toBeGreaterThan(0)
+  expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => `${v.id}: ${v.nodes[0].html}`)).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
 })
 
 test('the crash point can be moved with the keyboard and by typing', async ({ page }) => {
@@ -93,6 +106,10 @@ test('the crash point can be moved with the keyboard and by typing', async ({ pa
   await page.getByRole('slider').press('Home')
   await expect(page.locator('.result b')).toHaveText('0 of 95')
   await page.getByRole('slider').press('End')
+  await expect(page.locator('.result b')).toHaveText('95 of 95')
+  await page.getByRole('button', { name: /fewer$/ }).click()
+  await expect(page.locator('.result b')).toHaveText('94 of 95')
+  await page.getByRole('button', { name: /more$/ }).click()
   await expect(page.locator('.result b')).toHaveText('95 of 95')
 })
 
