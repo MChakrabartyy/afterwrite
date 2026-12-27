@@ -1,6 +1,8 @@
 node_modules/
 dist/
 .wrangler/
+.server/
+test-results/
 .env*
 .dev.vars
 .DS_Store

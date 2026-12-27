@@ -1,0 +1,62 @@
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react'
+import type { Case } from '../worker/cases.ts'
+
+export type { Case }
+export type Shared = Omit<Case, 'id' | 'shareToken'>
+export type ApiKey = { id: string; name: string; hint: string; createdAt: number }
+
+export class ApiError extends Error {
+  readonly status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+export async function api<T = void>(method: string, path: string, body?: string | object): Promise<T> {
+  let response: Response
+  try {
+    response = await fetch(`/api/v1${path}`, { method, body: typeof body === 'object' ? JSON.stringify(body) : body })
+  } catch {
+    throw new ApiError(0, 'Afterwrite could not be reached. Check your connection and try again.')
+  }
+  if (response.status === 204) return undefined as T
+  const answer = await response.json().catch(() => undefined) as { error?: { message?: string } } | undefined
+  if (response.status === 401 && path !== '/session') setSignedIn(false)
+  if (!response.ok) throw new ApiError(response.status, answer?.error?.message ?? 'Something went wrong. Try again in a minute.')
+  return answer as T
+}
+
+/** Load something when a page opens. `path` is undefined while the page does not know what to load yet. */
+export function useApi<T>(path: string | undefined) {
+  const [result, setResult] = useState<{ data?: T; error?: ApiError }>({})
+  const load = useCallback(async () => {
+    if (!path) return
+    try {
+      setResult({ data: await api<T>('GET', path) })
+    } catch (error) {
+      setResult({ error: error as ApiError })
+    }
+  }, [path])
+  useEffect(() => { void load() }, [load])
+  return { ...result, reload: load, set: (data: T) => setResult({ data }) }
+}
+
+/** undefined until the server has answered. */
+let signedIn: boolean | undefined
+let asked = false
+const listeners = new Set<() => void>()
+export function setSignedIn(value: boolean) {
+  asked = true
+  signedIn = value
+  for (const listener of listeners) listener()
+}
+export function useSignedIn() {
+  const value = useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l) }, () => signedIn, () => undefined)
+  useEffect(() => {
+    if (asked) return
+    asked = true
+    api<{ signedIn: boolean }>('GET', '/session').then((s) => setSignedIn(s.signedIn), () => setSignedIn(false))
+  }, [])
+  return value
+}

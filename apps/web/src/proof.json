@@ -1,0 +1,41 @@
+{
+  "measuredOn": "2026-12-27",
+  "machine": "4 cores of Intel(R) Xeon(R) Processor @ 2.30GHz, Node.js 22.24.0",
+  "sqlite": {
+    "cuts": 4857,
+    "changes": 4856,
+    "differences": 0
+  },
+  "redis": {
+    "cuts": 193,
+    "changes": 193,
+    "differences": 0
+  },
+  "killed": {
+    "rounds": 100,
+    "confirmed": 68521,
+    "lost": 0
+  },
+  "timing": [
+    {
+      "format": "sqlite-wal",
+      "megabytes": 15,
+      "milliseconds": 45
+    },
+    {
+      "format": "redis-aof",
+      "megabytes": 50,
+      "milliseconds": 387
+    },
+    {
+      "format": "jsonl",
+      "megabytes": 50,
+      "milliseconds": 305
+    },
+    {
+      "format": "afterwrite-log",
+      "megabytes": 50,
+      "milliseconds": 327
+    }
+  ]
+}

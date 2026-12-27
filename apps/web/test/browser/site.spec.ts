@@ -1,0 +1,139 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test as base, type Page } from '@playwright/test'
+
+const samples = join(import.meta.dirname, '../../public/samples')
+
+/** Every test also fails on a console error, which includes anything the security policy blocks. */
+const test = base.extend<{ clean: void }>({
+  clean: [async ({ page }, use) => {
+    const problems: string[] = []
+    page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('status of 4')) problems.push(m.text()) })
+    page.on('pageerror', (e) => problems.push(String(e)))
+    await use()
+    expect(problems).toEqual([])
+  }, { auto: true }],
+})
+
+const opened = (page: Page) => expect(page.getByRole('navigation', { name: 'This file' })).toBeVisible()
+
+for (const path of ['/', '/open', '/open?sample=orders.db-wal', '/open/recover?sample=orders.db-wal', '/open/crash-test?sample=jobs.aof',
+  '/start', '/settings', '/cases', '/docs', '/docs/command-line', '/docs/library', '/docs/api', '/docs/mcp', '/docs/testing', '/privacy', '/status', '/nowhere']) {
+  test(`${path} is accessible and fits the screen`, async ({ page }) => {
+    await page.goto(path)
+    if (path.includes('sample')) await opened(page)
+    await expect(page.locator('h1')).toHaveCount(1)
+    const result = await new AxeBuilder({ page }).analyze()
+    expect(result.violations.map((v) => `${v.id}: ${v.nodes[0].html}`)).toEqual([])
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+  })
+}
+
+test('a file from this device is read without being sent anywhere', async ({ page }) => {
+  await page.goto('/')
+  const sent: string[] = []
+  page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url()) })
+  await page.locator('input[type=file]').setInputFiles(join(samples, 'training.jsonl'))
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Line 306 is damaged\. The 305 lines before it are intact/)
+  await expect(page.getByText('28,603')).toBeVisible()
+  expect(sent).toEqual([])
+})
+
+test('a file that is not a log says so', async ({ page }) => {
+  await page.goto('/open')
+  await page.locator('input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('\x89PNG\r\n\x1a\n not a log', 'latin1') })
+  await expect(page.getByRole('alert')).toContainText('This does not look like a log Afterwrite can read.')
+  await page.locator('input[type=file]').setInputFiles({ name: 'empty.jsonl', mimeType: 'text/plain', buffer: Buffer.alloc(0) })
+  await expect(page.getByRole('alert')).toContainText('This file is empty.')
+})
+
+test('the clean copy holds exactly the intact lines', async ({ page }) => {
+  await page.goto('/open/recover?sample=training.jsonl')
+  await opened(page)
+  const waiting = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save the clean copy' }).click()
+  const download = await waiting
+  expect(download.suggestedFilename()).toBe('training.recovered.jsonl')
+  const saved = readFileSync(await download.path())
+  expect(saved.equals(readFileSync(join(samples, 'training.jsonl')).subarray(0, 28603))).toBe(true)
+  await expect(page.getByRole('status').filter({ hasText: 'in your downloads' })).toContainText('It holds 305 lines')
+})
+
+test('a SQLite log goes back into its database, and SQLite accepts it', async ({ page }) => {
+  await page.goto('/open/recover?sample=orders.db-wal')
+  await page.getByRole('button', { name: 'Use the example’s orders.db' }).click()
+  const waiting = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Save the recovered database' }).click()
+  const download = await waiting
+  expect(download.suggestedFilename()).toBe('orders.recovered.db')
+  const { DatabaseSync } = await import('node:sqlite')
+  const db = new DatabaseSync(await download.path(), { readOnly: false })
+  expect(db.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' })
+  const { n } = db.prepare('SELECT count(*) AS n FROM orders').get() as { n: number }
+  db.close()
+  await expect(page.getByText('its integrity check passed')).toContainText(`orders has ${n} rows`)
+})
+
+test('the crash point can be moved with the keyboard and by typing', async ({ page }) => {
+  await page.goto('/open/crash-test?sample=payments.awlog')
+  await opened(page)
+  await page.getByLabel('Crash after byte').fill('5000')
+  await page.getByRole('button', { name: 'Go to this byte' }).click()
+  await expect(page.locator('.result b')).toHaveText(/^[34]\d of 95$/)
+  await page.getByRole('slider').press('Home')
+  await expect(page.locator('.result b')).toHaveText('0 of 95')
+  await page.getByRole('slider').press('End')
+  await expect(page.locator('.result b')).toHaveText('95 of 95')
+})
+
+test('an account can save, note, share, unshare and delete a case', async ({ page, browser }, info) => {
+  await page.goto('/open?sample=orders.db-wal')
+  await page.getByRole('link', { name: 'Create an account' }).click()
+  await page.getByRole('button', { name: 'Create an account' }).click()
+  const key = await page.locator('.secret code').innerText()
+  await page.getByRole('button', { name: 'I have saved it' }).click()
+  await page.getByRole('button', { name: 'Save this report' }).click()
+  await page.getByRole('link', { name: 'Open the case' }).click()
+  await page.getByLabel('Note').fill('Disk replaced on Monday.')
+  await page.getByRole('button', { name: 'Save note' }).click()
+  await page.getByRole('button', { name: 'Create a link' }).click()
+  const link = await page.locator('.secret code').innerText()
+
+  const other = await (await browser.newContext(info.project.use)).newPage()
+  await other.goto(link)
+  await expect(other.getByText('Disk replaced on Monday.')).toBeVisible()
+  await expect(other.getByRole('heading', { level: 1 })).toContainText('Transaction 53 is damaged')
+  await page.getByRole('button', { name: 'Stop sharing' }).click()
+  await expect(page.getByRole('button', { name: 'Create a link' })).toBeVisible()
+  await other.reload()
+  await expect(other.getByRole('alert')).toContainText('This link does not work')
+
+  await page.goto('/settings')
+  await page.getByLabel('What is it for?').fill('Backup script')
+  await page.getByRole('button', { name: 'Create a key' }).click()
+  await expect(page.locator('.secret code')).toHaveText(/^awk_/)
+  expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([])
+  await page.getByRole('button', { name: 'Sign out' }).click()
+  await page.goto('/start')
+  await page.getByLabel('Account key').fill(key)
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('link', { name: /orders\.db-wal/ }).click()
+  await page.getByRole('button', { name: 'Delete this case' }).click()
+  await page.getByRole('button', { name: 'Yes, delete it' }).click()
+  await expect(page.getByText('Nothing saved yet.')).toBeVisible()
+  await page.goto('/settings')
+  await page.getByRole('button', { name: 'Delete my account' }).click()
+  await page.getByRole('button', { name: 'Delete everything' }).click()
+  await page.goto('/cases')
+  await expect(page.getByText('You need to be signed in for this.')).toBeVisible()
+})
+
+test('sign-in only continues to pages of this site', async ({ page }) => {
+  // Answered here, because the real server allows one address only a few new accounts a minute.
+  await page.route('**/api/v1/accounts', (route) => route.fulfill({ status: 201, json: { accountKey: 'aw-test' } }))
+  await page.goto('/start?next=//example.com')
+  await page.getByRole('button', { name: 'Create an account' }).click()
+  await page.getByRole('button', { name: 'I have saved it' }).click()
+  await expect(page).toHaveURL('/cases')
+})

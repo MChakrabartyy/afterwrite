@@ -1,0 +1,247 @@
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
+import type { CrashPoint, Status } from '@afterwrite/engine'
+import { Link, useLocation, useSearch } from 'wouter'
+import { api, useSignedIn, type Case } from '../api.ts'
+import { ask, closeFile, download, fetchSample, openSample, useOpenFile, type OpenFile } from '../engine.ts'
+import type { DatabaseCheck, Row } from '../engine.worker.ts'
+import { SAMPLES } from '../samples.ts'
+import { bytes, CrashSlider, DropZone, Form, Legend, Notice, number, STATUS, Strip } from '../ui.tsx'
+import { Facts, stripLabel } from './report.tsx'
+
+const TABS = [['/open', 'Report'], ['/open/recover', 'Recover'], ['/open/crash-test', 'Crash test']] as const
+
+/** Everything under /open works on the one file that is open in this tab. */
+function FilePage({ children }: { children: (file: OpenFile) => ReactNode }) {
+  const [path, go] = useLocation()
+  const sample = new URLSearchParams(useSearch()).get('sample')
+  const file = useOpenFile()
+  const openName = file.state === 'none' ? undefined : file.name
+  useEffect(() => {
+    if (sample && openName !== sample) void openSample(sample)
+    // Only when the address asks for another example, not when a different file is dropped here.
+  }, [sample])
+
+  if (file.state === 'ready') {
+    const query = file.sample ? `?sample=${file.sample}` : ''
+    return (
+      <div className="wide">
+        <div className="file-bar">
+          <p><b>{file.name}</b> {file.report.title}, {bytes(file.report.size)}</p>
+          <button type="button" className="quiet" onClick={() => { closeFile(); go('/open') }}>Close file</button>
+        </div>
+        <nav className="tabs" aria-label="This file">
+          {TABS.map(([to, name]) => <Link key={to} href={to + query} aria-current={path === to ? 'page' : undefined}>{name}</Link>)}
+        </nav>
+        <Fragment key={file.fingerprint}>{children(file)}</Fragment>
+      </div>
+    )
+  }
+  if (file.state === 'reading') return <div className="wide"><Notice>Reading {file.name}…</Notice></div>
+  return (
+    <div className="wide">
+      <h1>Open a log</h1>
+      {file.state === 'failed' && <Notice problem><b>{file.name}</b> could not be opened. {file.message}</Notice>}
+      <DropZone />
+      <h2>Or try an example</h2>
+      <p>Each was written by the real program, then damaged for this page the way a crash or a failing disk would.</p>
+      <ul className="samples">
+        {SAMPLES.map((s) => <li key={s.file}><Link href={`/open?sample=${s.file}`}><b>{s.file}</b><span>{s.story}</span></Link></li>)}
+      </ul>
+    </div>
+  )
+}
+
+function Save({ file }: { file: OpenFile }) {
+  const signedIn = useSignedIn()
+  const [saved, setSaved] = useState<Case>()
+  if (saved) return <Notice>Saved. <Link href={`/case?id=${saved.id}`}>Open the case</Link> to add a note or share it.</Notice>
+  if (!signedIn) return <p><Link href="/start?next=/open">Create an account</Link> to save this report. It needs no email, and this file stays open while you do it.</p>
+  return (
+    <Form action="Save this report" onSubmit={async () => {
+      const { forSaving } = await import('../../worker/cases.ts')
+      setSaved(await api<Case>('POST', '/cases', { fileName: file.name, fingerprint: file.fingerprint, report: forSaving(file.report) }))
+    }} />
+  )
+}
+
+function Hex({ data, start }: { data: Uint8Array; start: number }) {
+  const lines = []
+  for (let at = 0; at < data.length; at += 16) {
+    const row = Array.from(data.subarray(at, at + 16))
+    lines.push(`${(start + at).toString(16).padStart(8, '0')}  ${row.map((b) => b.toString(16).padStart(2, '0')).join(' ').padEnd(47)}  ${row.map((b) => (b > 31 && b < 127 ? String.fromCharCode(b) : '.')).join('')}`)
+  }
+  return <pre className="hex" tabIndex={0}>{lines.join('\n')}</pre>
+}
+
+function Detail({ row }: { row: Row }) {
+  const [data, setData] = useState<Uint8Array>()
+  useEffect(() => { void ask('unit', row.number).then((u) => setData(u.bytes)) }, [row.number])
+  return (
+    <>
+      <p>{row.reason ?? `Bytes ${number(row.start)} to ${number(row.end)}.`}{data && row.end - row.start > data.length && ` The first ${data.length} of ${number(row.end - row.start)} bytes:`}</p>
+      {data && <Hex data={data} start={row.start} />}
+    </>
+  )
+}
+
+const PAGE = 25
+function Contents({ file }: { file: OpenFile }) {
+  const { counts, unitName, stop } = file.report
+  const first: Status | 'all' = stop ? stop.status : 'all'
+  const [status, setStatus] = useState<Status | 'all'>(first)
+  const [from, setFrom] = useState(0)
+  const [found, setFound] = useState<{ total: number; rows: Row[] }>()
+  const [chosen, setChosen] = useState<number | undefined>(stop?.number)
+  useEffect(() => {
+    let current = true
+    void ask('rows', status, from, PAGE).then((r) => { if (current) setFound(r) })
+    return () => { current = false }
+  }, [status, from])
+  const choices = (['all', ...Object.keys(STATUS)] as (Status | 'all')[]).filter((s) => s === 'all' || counts[s])
+  return (
+    <section>
+      <h2>Every {unitName} in the file</h2>
+      <div className="choices" role="group" aria-label="Show">
+        {choices.map((s) => (
+          <button key={s} type="button" aria-pressed={status === s} onClick={() => { setStatus(s); setFrom(0) }}>
+            {s === 'all' ? 'All' : STATUS[s]}
+          </button>
+        ))}
+      </div>
+      <ol className="rows">
+        {found?.rows.map((row) => (
+          <li key={row.number} className={row.status}>
+            <button type="button" aria-expanded={chosen === row.number} onClick={() => setChosen(chosen === row.number ? undefined : row.number)}>
+              <span className="at">{number(row.number)}</span>
+              <span className="what">{row.label}</span>
+              <span className="state">{STATUS[row.status]}</span>
+            </button>
+            {chosen === row.number && <Detail row={row} />}
+          </li>
+        ))}
+      </ol>
+      {found && found.total > PAGE && (
+        <div className="pager">
+          <button type="button" className="quiet" disabled={!from} onClick={() => setFrom(from - PAGE)}>Previous</button>
+          <span>{number(from + 1)} to {number(Math.min(from + PAGE, found.total))} of {number(found.total)}</span>
+          <button type="button" className="quiet" disabled={from + PAGE >= found.total} onClick={() => setFrom(from + PAGE)}>Next</button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+export const ReportPage = () => (
+  <FilePage>
+    {(file) => (
+      <>
+        <h1>{file.report.headline}</h1>
+        <Strip size={file.report.size} marks={file.marks} label={stripLabel(file.report)} />
+        <Legend counts={file.report.counts} />
+        <Facts report={file.report} fingerprint={file.fingerprint} />
+        <div className="actions">
+          <Link href={`/open/recover${file.sample ? `?sample=${file.sample}` : ''}`} className="button">{file.report.verdict === 'clean' ? 'Save a copy' : 'Recover a clean copy'}</Link>
+          <Save file={file} />
+        </div>
+        <Contents file={file} />
+      </>
+    )}
+  </FilePage>
+)
+
+type Done = { kept: number; dropped: number; size: number; name: string; check?: DatabaseCheck }
+
+function Recover({ file }: { file: OpenFile }) {
+  const { counts, unitName, format } = file.report
+  const [salvage, setSalvage] = useState(false)
+  const [database, setDatabase] = useState<{ name: string; data: Blob }>()
+  const [done, setDone] = useState<Done>()
+  const sqlite = format === 'sqlite-wal'
+  const change = <T,>(set: (value: T) => void) => (value: T) => { set(value); setDone(undefined) }
+  return (
+    <>
+      <h1>Recover a clean copy</h1>
+      <p>The new file holds only what is whole. {file.name} is not changed.</p>
+      <Form action={database ? 'Save the recovered database' : 'Save the clean copy'} className="recover" onSubmit={async () => {
+        const result = await ask('recover', salvage, database?.data)
+        const [, stem, ending] = /^(.*?)(\.[^.]*)?$/.exec(database?.name ?? file.name)!
+        const name = `${stem}.recovered${ending ?? ''}`
+        download(result.bytes, name)
+        setDone({ kept: result.kept, dropped: result.dropped, size: result.bytes.length, name, check: result.check })
+      }}>
+        <fieldset>
+          <legend>How much to keep</legend>
+          <label className="option">
+            <input type="radio" name="keep" checked={!salvage} onChange={() => change(setSalvage)(false)} />
+            <span><b>Up to the last good write</b> {number(counts.safe)} {unitName}s. This is what the program itself would keep.</span>
+          </label>
+          {counts.readable > 0 && (
+            <label className="option">
+              <input type="radio" name="keep" checked={salvage} onChange={() => change(setSalvage)(true)} />
+              <span><b>Also what is readable after the damage</b> {number(counts.safe + counts.readable)} {unitName}s. Later {unitName}s may depend on the one that was lost, so check the result before you rely on it.</span>
+            </label>
+          )}
+        </fieldset>
+        {sqlite && (
+          <fieldset>
+            <legend>The database it belongs to</legend>
+            <p>A SQLite log only holds changes. Add the database file that sat next to it, copied before SQLite opened it again, and you get a complete database back.</p>
+            {database
+              ? <p><b>{database.name}</b> <button type="button" className="quiet" onClick={() => change(setDatabase)(undefined)}>Remove</button></p>
+              : (
+                <p className="actions">
+                  <label className="button second">Choose the database<input type="file" className="hidden-input" onChange={(e) => {
+                    const data = e.target.files?.[0]
+                    if (data) change(setDatabase)({ name: data.name, data })
+                  }} /></label>
+                  {file.sample === 'orders.db-wal' && <button type="button" className="quiet" onClick={async () => change(setDatabase)({ name: 'orders.db', data: await fetchSample('orders.db') })}>Use the example’s orders.db</button>}
+                </p>
+              )}
+          </fieldset>
+        )}
+      </Form>
+      {done && (
+        <Notice problem={done.check && !done.check.healthy}>
+          <p><b>{done.name}</b> is in your downloads. It holds {number(done.kept)} {unitName}s in {bytes(done.size)}. {done.dropped ? `${number(done.dropped)} ${done.dropped === 1 ? 'was' : 'were'} left out.` : 'Nothing was left out.'}</p>
+          {done.check && (done.check.healthy
+            ? <p>SQLite opened it and its integrity check passed. {done.check.tables.map((t) => `${t.name} has ${number(t.rows)} rows`).join(', ')}.</p>
+            : <p>SQLite found a problem in it: {done.check.message}. {salvage ? 'Try again with only what comes before the last good write.' : 'The database file may be damaged too, or may not be the one this log belongs to.'}</p>)}
+        </Notice>
+      )}
+    </>
+  )
+}
+export const RecoverPage = () => <FilePage>{(file) => <Recover file={file} />}</FilePage>
+
+function Crash({ file }: { file: OpenFile }) {
+  const { report, steps, marks } = file
+  const [cut, setCut] = useState(report.size)
+  const [point, setPoint] = useState<CrashPoint>()
+  useEffect(() => {
+    let current = true
+    void ask('crash', cut).then((p) => { if (current) setPoint(p) })
+    return () => { current = false }
+  }, [cut])
+  return (
+    <>
+      <h1>What if it had crashed earlier?</h1>
+      <p>Drag the line. Everything to its right never reached the disk.</p>
+      <CrashSlider size={report.size} marks={marks} cut={cut} onCut={setCut} label={stripLabel(report)} />
+      <Form action="Go to this byte" className="inline" onSubmit={async (data) => setCut(Math.min(report.size, Math.max(0, Number(data.get('cut')) || 0)))}>
+        <label>Crash after byte <input key={cut} name="cut" type="number" min={0} max={report.size} defaultValue={cut} inputMode="numeric" /></label>
+      </Form>
+      {point && (
+        <p className="result" aria-live="polite">
+          <b>{number(point.kept)} of {number(point.total)}</b> {report.unitName}s survive. {point.bytesDropped ? `${number(point.bytesDropped)} bytes after them would be dropped.` : 'No bytes would be dropped.'}
+        </p>
+      )}
+      <h2>Where one more is safe</h2>
+      <p>{steps.length < report.counts.safe ? `Evenly picked from ${number(report.counts.safe)} points.` : 'The byte at which each one can first be read whole.'}</p>
+      <ol className="steps">
+        {steps.map((s) => <li key={s.cut}><button type="button" className="quiet" onClick={() => setCut(s.cut)}>{number(s.cut)}</button> {report.unitName} {number(s.kept)}</li>)}
+      </ol>
+      <p>To test your own program against these cuts, use <Link href="/docs/command-line">crash-test on the command line</Link>.</p>
+    </>
+  )
+}
+export const CrashPage = () => <FilePage>{(file) => <Crash file={file} />}</FilePage>
