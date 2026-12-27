@@ -97,6 +97,7 @@ test('an account can save, note, share, unshare and delete a case', async ({ pag
   await page.getByRole('link', { name: 'Open the case' }).click()
   await page.getByLabel('Note').fill('Disk replaced on Monday.')
   await page.getByRole('button', { name: 'Save note' }).click()
+  await expect(page.getByText('Note saved.')).toBeVisible()
   await page.getByRole('button', { name: 'Create a link' }).click()
   const link = await page.locator('.secret code').innerText()
 

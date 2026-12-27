@@ -141,6 +141,17 @@ test('a case can be saved, changed, shared and deleted, and quotes from the file
   expect(await (await call('/cases')).json()).toEqual({ cases: [] })
 })
 
+test('a note and a share link made at the same moment are both kept', async () => {
+  const { call } = await member()
+  const { id } = await (await call('/cases', { method: 'POST', body: await newCase() })).json() as any
+  const change = (body: object) => call(`/cases/${id}`, { method: 'PATCH', body: JSON.stringify(body) })
+  for (let round = 1; round <= 3; round++) {
+    // Several at once, so that they overlap inside the server.
+    await Promise.all([change({ shared: true }), change({ shared: true }), change({ note: `Note ${round}` }), change({ shared: true }), change({ shared: true }), change({ shared: true })])
+    expect(await (await call(`/cases/${id}`)).json()).toMatchObject({ note: `Note ${round}`, shareToken: expect.any(String) })
+  }
+})
+
 test('one account cannot see, change or delete the case of another', async () => {
   const [mine, other] = [await member(), await member()]
   const { id } = await (await mine.call('/cases', { method: 'POST', body: await newCase() })).json() as any

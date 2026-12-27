@@ -149,10 +149,12 @@ const routes: Record<string, Handler> = {
     const account = await signedIn(env, request)
     await throttle(env.PER_ACCOUNT, account)
     const change = await input(request, CaseChange)
-    const row = await ownCase(env, account, id)
-    const token = change.shared === undefined ? row.share_token : change.shared ? row.share_token ?? keys.newShareToken() : null
-    await env.DB.prepare('UPDATE cases SET file_name = ?, note = ?, share_token = ? WHERE id = ? AND account_id = ?')
-      .bind(change.fileName ?? row.file_name, change.note ?? row.note, token, id, account).run()
+    // Each change touches only its own field, so two at the same moment cannot undo each other.
+    await env.DB.prepare(
+      `UPDATE cases SET file_name = coalesce(?1, file_name), note = coalesce(?2, note),
+         share_token = CASE ?3 WHEN 1 THEN coalesce(share_token, ?4) WHEN 0 THEN NULL ELSE share_token END
+       WHERE id = ?5 AND account_id = ?6`,
+    ).bind(change.fileName ?? null, change.note ?? null, change.shared === undefined ? null : Number(change.shared), keys.newShareToken(), id, account).run()
     return json(showCase(await ownCase(env, account, id)))
   },
   'DELETE /cases/:id': async (env, request, _url, id) => {

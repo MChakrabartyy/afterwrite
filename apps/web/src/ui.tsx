@@ -97,8 +97,8 @@ export function Notice({ children, problem }: { children: ReactNode; problem?: b
 }
 
 /** A form that shows what went wrong and cannot be sent twice. */
-export function Form({ onSubmit, action, children, className }: { onSubmit: (data: FormData) => Promise<void>; action: string; children?: ReactNode; className?: string }) {
-  const [state, setState] = useState<{ busy?: boolean; error?: string }>({})
+export function Form({ onSubmit, action, done, children, className }: { onSubmit: (data: FormData) => Promise<void>; action: string; done?: string; children?: ReactNode; className?: string }) {
+  const [state, setState] = useState<{ busy?: boolean; error?: string; done?: boolean }>({})
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -107,7 +107,7 @@ export function Form({ onSubmit, action, children, className }: { onSubmit: (dat
     setState({ busy: true })
     try {
       await onSubmit(data)
-      if (mounted.current) setState({})
+      if (mounted.current) setState({ done: true })
     } catch (error) {
       if (mounted.current) setState({ error: (error as Error).message })
     }
@@ -116,6 +116,7 @@ export function Form({ onSubmit, action, children, className }: { onSubmit: (dat
     <form onSubmit={submit} className={className}>
       {children}
       <button className="button" disabled={state.busy}>{state.busy ? 'Working…' : action}</button>
+      {done && state.done && <Notice>{done}</Notice>}
       {state.error && <Notice problem>{state.error}</Notice>}
     </form>
   )

@@ -88,7 +88,7 @@ function OneCase({ id }: { id: string }) {
     <>
       <SavedReport saved={data} />
       <div className="split no-print">
-        <Form action="Save note" onSubmit={async (form) => set(await api<Case>('PATCH', path, { note: text(form, 'note') }))}>
+        <Form action="Save note" done="Note saved." onSubmit={async (form) => set(await api<Case>('PATCH', path, { note: text(form, 'note') }))}>
           <label>Note<textarea name="note" rows={5} maxLength={2000} defaultValue={data.note} placeholder="What happened, and what you did about it" /></label>
         </Form>
         <div>
