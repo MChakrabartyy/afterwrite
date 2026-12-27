@@ -1,8 +1,9 @@
 import { FORMATS } from '@afterwrite/engine'
 import type { z } from 'zod'
 import { CaseChange, NewCase, showCase, type CaseRow } from './cases.ts'
+import { throttleAccount, throttleSignIn, throttleVisitor } from './gate.ts'
 import * as keys from './keys.ts'
-import { forgetOldCounts, LIMITS, readBody, Refusal, spend, spendRead, throttle, tooLarge, usage, visitor, type Env } from './limits.ts'
+import { forgetOldCounts, LIMITS, readBody, Refusal, spend, spendRead, tooLarge, usage, type Env } from './limits.ts'
 import { forward } from './reader.ts'
 import { json, respond } from './respond.ts'
 
@@ -36,6 +37,7 @@ async function signedIn(env: Env, request: Request, sessionOnly = false): Promis
 async function read(env: Env, request: Request): Promise<Response> {
   const account = await signedIn(env, request)
   if (Number(request.headers.get('content-length')) > LIMITS.fileBytes) throw tooLarge(LIMITS.fileBytes)
+  await throttleAccount(env, account)
   await spendRead(env, account)
   return forward(env, request, account)
 }
@@ -44,7 +46,7 @@ async function mcp(env: Env, request: Request): Promise<Response> {
   if (request.method !== 'POST') return new Response('Method not allowed.', { status: 405, headers: { allow: 'POST' } })
   const caller = await keys.callerOf(env, request)
   if (caller?.by !== 'api-key') throw new Refusal(401, 'key_needed', 'This server needs an API key. Create one in Settings on the Afterwrite website.')
-  await throttle(env.PER_ACCOUNT, caller.account)
+  await throttleAccount(env, caller.account)
   return forward(env, request, caller.account)
 }
 
@@ -68,7 +70,7 @@ const routes: Record<string, Handler> = {
 
   'POST /accounts': async (env, request) => {
     if (request.headers.get('origin') !== new URL(request.url).origin) throw new Refusal(403, 'website_only', 'Accounts are created on the website.')
-    await throttle(env.PER_SIGNUP, visitor(request))
+    await throttleSignIn(env, request)
     await spend(env, 'accounts', LIMITS.accountsPerDay, 'No more accounts can be created today. The limit starts again at midnight UTC. Everything except saving works without one.')
     await forgetOldCounts(env)
     const accountKey = keys.newAccountKey()
@@ -78,7 +80,7 @@ const routes: Record<string, Handler> = {
   },
   'POST /session': async (env, request) => {
     if (request.headers.get('origin') !== new URL(request.url).origin) throw new Refusal(403, 'website_only', 'Sign in on the website.')
-    await throttle(env.PER_SIGNUP, visitor(request))
+    await throttleSignIn(env, request)
     const body = new TextDecoder().decode(await readBody(request, 200))
     const row = await env.DB.prepare('SELECT id FROM accounts WHERE key_hash = ?').bind(await keys.hash(keys.tidyAccountKey(body))).first<{ id: string }>()
     if (!row) throw new Refusal(401, 'wrong_key', 'No account has this key. Check it for a missing or mistyped character.')
@@ -133,7 +135,7 @@ const routes: Record<string, Handler> = {
   },
   'POST /cases': async (env, request) => {
     const account = await signedIn(env, request)
-    await throttle(env.PER_ACCOUNT, account)
+    await throttleAccount(env, account)
     const { fileName, fingerprint, report: saved, note } = await input(request, NewCase)
     await spend(env, 'saves', LIMITS.savesPerDay, 'No more cases can be saved today. The limit starts again at midnight UTC.')
     const id = keys.newId()
@@ -147,7 +149,7 @@ const routes: Record<string, Handler> = {
   'GET /cases/:id': async (env, request, _url, id) => json(showCase(await ownCase(env, await signedIn(env, request), id))),
   'PATCH /cases/:id': async (env, request, _url, id) => {
     const account = await signedIn(env, request)
-    await throttle(env.PER_ACCOUNT, account)
+    await throttleAccount(env, account)
     const change = await input(request, CaseChange)
     // Each change touches only its own field, so two at the same moment cannot undo each other.
     await env.DB.prepare(
@@ -173,7 +175,7 @@ const routes: Record<string, Handler> = {
 async function answer(env: Env, request: Request): Promise<Response> {
   const url = new URL(request.url)
   // Before anything else, wrong keys and unknown addresses included.
-  await throttle(env.PER_VISITOR, visitor(request))
+  await throttleVisitor(env, request)
   if (url.pathname === '/mcp') return mcp(env, request)
   const path = url.pathname.replace(/^\/api\/v1/, '')
   const direct = routes[`${request.method} ${path}`]
@@ -184,6 +186,7 @@ async function answer(env: Env, request: Request): Promise<Response> {
   throw new Refusal(404, 'not_found', 'There is nothing at this address. The API is described at /docs/api.')
 }
 
+export { Gate } from './gate.ts'
 export { Reader } from './reader.ts'
 
 export default {

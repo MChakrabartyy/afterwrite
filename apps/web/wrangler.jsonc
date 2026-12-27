@@ -17,11 +17,6 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "afterwrite", "database_id": "9641afd9-cf2f-4664-b7b6-f6414398c8d0", "migrations_dir": "migrations" }
   ],
-  "durable_objects": { "bindings": [{ "name": "READER", "class_name": "Reader" }] },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Reader"] }],
-  "ratelimits": [
-    { "name": "PER_VISITOR", "namespace_id": "7301", "simple": { "limit": 60, "period": 60 } },
-    { "name": "PER_SIGNUP", "namespace_id": "7302", "simple": { "limit": 5, "period": 60 } },
-    { "name": "PER_ACCOUNT", "namespace_id": "7303", "simple": { "limit": 30, "period": 60 } }
-  ]
+  "durable_objects": { "bindings": [{ "name": "READER", "class_name": "Reader" }, { "name": "GATE", "class_name": "Gate" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Reader"] }, { "tag": "v2", "new_sqlite_classes": ["Gate"] }]
 }

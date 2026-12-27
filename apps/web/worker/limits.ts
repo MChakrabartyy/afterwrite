@@ -1,6 +1,12 @@
+import type { Gate } from './gate.ts'
+
 // Every limit in one place. The service uses free plans without a payment card, so
 // reaching a limit pauses it until the next day and can never cost anything.
 export const LIMITS = {
+  /** Requests a minute: for one address, for one address signing up or in, and for one account. */
+  perVisitor: 60,
+  perSignIn: 5,
+  perAccount: 30,
   /** Largest file the API reads. Larger ones go through the website, which reads them in the browser. */
   fileBytes: 512 * 1024,
   jsonBytes: 48 * 1024,
@@ -21,9 +27,7 @@ export interface Env {
   DB: D1Database
   ASSETS: Fetcher
   READER: DurableObjectNamespace
-  PER_VISITOR: RateLimit
-  PER_SIGNUP: RateLimit
-  PER_ACCOUNT: RateLimit
+  GATE: DurableObjectNamespace<Gate>
 }
 
 /** A problem the caller can act on. */
@@ -49,11 +53,6 @@ export function visitor(request: Request): string {
   return full.slice(0, 4).join(':')
 }
 
-export async function throttle(limit: RateLimit, key: string): Promise<void> {
-  const { success } = await limit.limit({ key })
-  if (!success) throw new Refusal(429, 'too_many_requests', 'Too many requests. Wait a minute, then try again.')
-}
-
 const today = () => new Date().toISOString().slice(0, 10)
 
 /** Count one use, unless the day's limit is reached. One statement, so requests cannot slip past together. */
@@ -67,7 +66,6 @@ export async function spend(env: Env, what: string, most: number, message: strin
 
 /** Allow one file to be read by the server. The account's own limit goes first, so one account cannot use up the total. */
 export async function spendRead(env: Env, account: string): Promise<void> {
-  await throttle(env.PER_ACCOUNT, account)
   await spend(env, `reads:${account}`, LIMITS.readsPerAccount, `This account has read ${LIMITS.readsPerAccount} files today. The limit starts again at midnight UTC. The website and the command line have no limit.`)
   await spend(env, 'reads', LIMITS.readsPerDay, 'Afterwrite has reached its daily limit for the API. It starts again at midnight UTC. The website and the command line still work.')
 }
