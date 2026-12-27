@@ -97,6 +97,39 @@ test('the two ways to recover a database are compared row by row', async ({ page
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
 })
 
+test('the comparison covers every table, and each copy keeps its own columns', async ({ page }, info) => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const file = info.outputPath('shop.db')
+  const db = new DatabaseSync(file)
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0')
+  for (let i = 0; i < 120; i++) db.exec(`CREATE TABLE t${String(i).padStart(3, '0')} (n)`)
+  db.exec("CREATE TABLE people (id, email, admin); INSERT INTO people VALUES (1, 'bob@example.com', 0); INSERT INTO t118 VALUES (9007199254740993)")
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+  const base = readFileSync(file)
+  db.exec('INSERT INTO t000 VALUES (1)')
+  db.exec('INSERT INTO t001 VALUES (1)')
+  db.exec('INSERT INTO t002 VALUES (1)') // Lost with the damaged write, whose end can't be trusted.
+  db.exec("INSERT INTO t119 VALUES ('last')")
+  db.exec('UPDATE t118 SET n = 9007199254740992')
+  db.exec('ALTER TABLE people DROP COLUMN email')
+  const log = readFileSync(`${file}-wal`)
+  db.close()
+  log[32 + 4120 + 500] ^= 1 // The page of the second write, after one 32-byte header and one 4,120-byte frame.
+
+  await page.goto('/open')
+  await page.locator('input[type=file]').setInputFiles({ name: 'shop.db-wal', mimeType: 'application/octet-stream', buffer: log })
+  await page.getByRole('link', { name: 'Recover', exact: true }).click()
+  await page.locator('input[type=file]').setInputFiles({ name: 'shop.db', mimeType: 'application/octet-stream', buffer: base })
+  const compare = page.locator('.compare')
+  await expect(compare.locator('summary b')).toHaveText(['people', 't118', 't119'])
+  await expect(compare).toContainText('from id, email, admin to id, admin')
+  const removed = compare.getByRole('region', { name: 'people: Only if you stop at the last good write' })
+  await expect(removed.locator('th')).toHaveText(['id', 'email', 'admin'])
+  await expect(removed.locator('td')).toHaveText(['1', 'bob@example.com', '0'])
+  await expect(compare.getByRole('region', { name: 'people: Only if you keep what comes after' }).locator('th')).toHaveText(['id', 'admin'])
+  await expect(compare.getByRole('region', { name: 't118: Only if you stop at the last good write' }).locator('td')).toHaveText('9007199254740993')
+})
+
 test('the crash point can be moved with the keyboard and by typing', async ({ page }) => {
   await page.goto('/open/crash-test?sample=payments.awlog')
   await opened(page)

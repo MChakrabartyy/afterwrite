@@ -2,7 +2,7 @@
 import {
   crashAt, fingerprint, formatOf, inspect, recover, report, UnreadableFile, type Scan, type Status, type Unit,
 } from '@afterwrite/engine'
-import type { Database } from 'sql.js'
+import type { Database, SqlValue } from 'sql.js'
 import sqlWasm from 'sql.js/dist/sql-wasm.wasm?url'
 
 const MOST_MARKS = 400
@@ -37,7 +37,7 @@ const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`
 function check(db: Database): DatabaseCheck {
   try {
     const message = String(db.exec('PRAGMA integrity_check')[0].values[0][0])
-    const names = db.exec("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY name LIMIT 100")[0]?.values ?? []
+    const names = db.exec("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY name")[0]?.values ?? []
     const tables = names.map(([name]) => ({ name: String(name), rows: Number(db.exec(`SELECT count(*) FROM ${quoted(String(name))}`)[0].values[0][0]) }))
     return { healthy: message === 'ok', message, tables }
   } catch (error) {
@@ -49,32 +49,47 @@ const MOST_COMPARED = 50_000
 const MOST_SHOWN = 10
 type Cells = string[]
 export type TableDifference = {
-  name: string; columns: string[]; strict: number; salvaged: number
+  name: string; strict: number; salvaged: number
+  /** Each copy's own columns, because a later write can change them. Undefined where the table does not exist. */
+  strictColumns?: string[]; salvagedColumns?: string[]
   /** Undefined when the table is too large to compare row by row. */
   added?: Cells[]; removed?: Cells[]; addedCount?: number; removedCount?: number
 }
 
+const latin1 = new TextDecoder('latin1')
 const show = (value: unknown) => value === null ? 'NULL' : value instanceof Uint8Array ? `${value.length} bytes` : String(value).slice(0, 80)
 
-/** Whole rows, counted, because a table can hold the same row twice. */
-function readRows(db: Database, name: string) {
+function columnsOf(db: Database, name: string): string[] {
   const statement = db.prepare(`SELECT * FROM ${quoted(name)}`)
-  const rows = new Map<string, { count: number; cells: Cells }>()
   try {
-    while (statement.step()) {
-      const values = statement.get()
-      const key = JSON.stringify(values.map((v) => (v instanceof Uint8Array ? [...v] : [typeof v, v])))
-      const row = rows.get(key)
-      if (row) row.count++
-      else rows.set(key, { count: 1, cells: values.map(show) })
-    }
-    return { columns: statement.getColumnNames(), rows }
+    return statement.getColumnNames()
   } finally {
     statement.free()
   }
 }
 
-type Rows = ReturnType<typeof readRows>['rows']
+/** Whole rows, counted, because a table can hold the same row twice. */
+function readRows(db: Database, name: string) {
+  const statement = db.prepare(`SELECT * FROM ${quoted(name)}`)
+  // The published types leave out the second argument.
+  const get = statement.get as (params: null, config: { useBigInt: boolean }) => (SqlValue | bigint)[]
+  const rows = new Map<string, { count: number; cells: Cells }>()
+  try {
+    while (statement.step()) {
+      // Whole numbers come as BigInt, so that two large ones cannot be rounded to the same value.
+      const values = get.call(statement, null, { useBigInt: true })
+      const key = JSON.stringify(values.map((v) => (v instanceof Uint8Array ? ['bytes', latin1.decode(v)] : [typeof v, String(v)])))
+      const row = rows.get(key)
+      if (row) row.count++
+      else rows.set(key, { count: 1, cells: values.map(show) })
+    }
+    return rows
+  } finally {
+    statement.free()
+  }
+}
+
+type Rows = ReturnType<typeof readRows>
 function missingFrom(other: Rows, rows: Rows) {
   const cells: Cells[] = []
   let count = 0
@@ -91,13 +106,16 @@ function differences(strict: Database, salvaged: Database, before: DatabaseCheck
   const names = [...new Set([...before.tables, ...after.tables].map((t) => t.name))]
   return names.map((name) => {
     const [a, b] = [before, after].map((c) => c.tables.find((t) => t.name === name)?.rows)
-    const base = { name, columns: [], strict: a ?? 0, salvaged: b ?? 0 }
+    const base = {
+      name, strict: a ?? 0, salvaged: b ?? 0,
+      strictColumns: a === undefined ? undefined : columnsOf(strict, name), salvagedColumns: b === undefined ? undefined : columnsOf(salvaged, name),
+    }
     if (Math.max(base.strict, base.salvaged) > MOST_COMPARED) return base
     const old = a === undefined ? undefined : readRows(strict, name)
     const now = b === undefined ? undefined : readRows(salvaged, name)
-    const added = missingFrom(old?.rows ?? new Map(), now?.rows ?? new Map())
-    const removed = missingFrom(now?.rows ?? new Map(), old?.rows ?? new Map())
-    return { ...base, columns: (now ?? old)!.columns, added: added.cells, addedCount: added.count, removed: removed.cells, removedCount: removed.count }
+    const added = missingFrom(old ?? new Map(), now ?? new Map())
+    const removed = missingFrom(now ?? new Map(), old ?? new Map())
+    return { ...base, added: added.cells, addedCount: added.count, removed: removed.cells, removedCount: removed.count }
   })
 }
 

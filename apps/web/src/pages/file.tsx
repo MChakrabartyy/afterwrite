@@ -149,20 +149,26 @@ export const ReportPage = () => (
   </FilePage>
 )
 
-function Rows({ title, table, rows, count }: { title: string; table: TableDifference; rows: string[][]; count: number }) {
+function Rows({ title, table, columns, rows, count }: { title: string; table: string; columns?: string[]; rows: string[][]; count: number }) {
   if (!count) return null
   return (
     <>
       <h3>{title}</h3>
-      <div className="scroll" tabIndex={0} role="region" aria-label={`${table.name}: ${title}`}>
+      <div className="scroll" tabIndex={0} role="region" aria-label={`${table}: ${title}`}>
         <table className="data">
-          <thead><tr>{table.columns.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
+          <thead><tr>{columns?.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
           <tbody>{rows.map((cells, r) => <tr key={r}>{cells.map((cell, i) => <td key={i}>{cell}</td>)}</tr>)}</tbody>
         </table>
       </div>
       {count > rows.length && <p>The first {rows.length} of {number(count)}.</p>}
     </>
   )
+}
+
+function columnChange({ strictColumns: before, salvagedColumns: after }: TableDifference): string | undefined {
+  if (!before) return 'This table only exists if you keep what comes after.'
+  if (!after) return 'This table is gone if you keep what comes after.'
+  return before.join('\0') === after.join('\0') ? undefined : `Keeping what comes after also changes the columns, from ${before.join(', ')} to ${after.join(', ')}.`
 }
 
 /** Shows what is at stake in the choice between the two copies, in the person's own rows. */
@@ -178,7 +184,7 @@ function Compare({ file, database }: { file: OpenFile; database: Blob }) {
   if (!data) return <Notice>Comparing the two copies…</Notice>
   if (!data.strict.healthy) return <Notice problem>Even the copy up to the last good write has a problem: {data.strict.message}. This may not be the database that {file.name} belongs to.</Notice>
   if (!data.salvaged.healthy) return <Notice problem>Keeping what comes after the damage would break this database: {data.salvaged.message}. Choose “Up to the last good write”.</Notice>
-  const changed = data.tables.filter((t) => t.addedCount || t.removedCount || t.strict !== t.salvaged)
+  const changed = data.tables.filter((t) => t.addedCount || t.removedCount || t.strict !== t.salvaged || columnChange(t))
   return (
     <section className="compare">
       <h2>What the choice changes</h2>
@@ -186,8 +192,9 @@ function Compare({ file, database }: { file: OpenFile; database: Blob }) {
       {changed.map((t) => (
         <details key={t.name} open={changed.length < 4}>
           <summary><b>{t.name}</b> {number(t.strict)} rows up to the last good write, {number(t.salvaged)} with what comes after</summary>
+          {columnChange(t) && <p>{columnChange(t)}</p>}
           {t.added
-            ? <><Rows title="Only if you keep what comes after" table={t} rows={t.added} count={t.addedCount!} /><Rows title="Only if you stop at the last good write" table={t} rows={t.removed!} count={t.removedCount!} /></>
+            ? <><Rows title="Only if you keep what comes after" table={t.name} columns={t.salvagedColumns} rows={t.added} count={t.addedCount!} /><Rows title="Only if you stop at the last good write" table={t.name} columns={t.strictColumns} rows={t.removed!} count={t.removedCount!} /></>
             : <p>This table is too large to compare row by row.</p>}
         </details>
       ))}
@@ -259,7 +266,7 @@ function Recover({ file }: { file: OpenFile }) {
         <Notice problem={done.check && !done.check.healthy}>
           <p><b>{done.name}</b> is in your downloads. It holds {number(done.kept)} {unitName}s in {bytes(done.size)}. {done.dropped ? `${number(done.dropped)} ${done.dropped === 1 ? 'was' : 'were'} left out.` : 'Nothing was left out.'}</p>
           {done.check && (done.check.healthy
-            ? <p>SQLite opened it and its integrity check passed. {done.check.tables.map((t) => `${t.name} has ${number(t.rows)} rows`).join(', ')}.</p>
+            ? <p>SQLite opened it and its integrity check passed. {done.check.tables.slice(0, 20).map((t) => `${t.name} has ${number(t.rows)} rows`).join(', ')}{done.check.tables.length > 20 && `, and ${done.check.tables.length - 20} more tables`}.</p>
             : <p>SQLite found a problem in it: {done.check.message}. {salvage ? 'Try again with only what comes before the last good write.' : 'The database file may be damaged too, or may not be the one this log belongs to.'}</p>)}
         </Notice>
       )}
