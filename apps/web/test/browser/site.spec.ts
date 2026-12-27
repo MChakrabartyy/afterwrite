@@ -40,6 +40,15 @@ test('a file from this device is read without being sent anywhere', async ({ pag
   expect(sent).toEqual([])
 })
 
+test('visitors without an account never use the server', async ({ page }) => {
+  const calls: string[] = []
+  page.on('request', (r) => { if (/\/(api|mcp)\b/.test(new URL(r.url()).pathname) && !r.url().includes('/docs/')) calls.push(r.url()) })
+  for (const path of ['/', '/open?sample=orders.db-wal', '/cases', '/docs/api']) {
+    await page.goto(path, { waitUntil: 'networkidle' })
+  }
+  expect(calls).toEqual([])
+})
+
 test('a file that is not a log says so', async ({ page }) => {
   await page.goto('/open')
   await page.locator('input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('\x89PNG\r\n\x1a\n not a log', 'latin1') })

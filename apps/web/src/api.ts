@@ -42,21 +42,30 @@ export function useApi<T>(path: string | undefined) {
   return { ...result, reload: load, set: (data: T) => setResult({ data }) }
 }
 
-/** undefined until the server has answered. */
+/** Says only that this browser has signed in before, so that other visitors never have to ask the server. */
+const MARK = 'afterwrite-signed-in'
+
+/** undefined until it is known. */
 let signedIn: boolean | undefined
 let asked = false
 const listeners = new Set<() => void>()
-export function setSignedIn(value: boolean) {
+function show(value: boolean) {
   asked = true
   signedIn = value
   for (const listener of listeners) listener()
+}
+export function setSignedIn(value: boolean) {
+  if (value) localStorage.setItem(MARK, 'yes')
+  else localStorage.removeItem(MARK)
+  show(value)
 }
 export function useSignedIn() {
   const value = useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l) }, () => signedIn, () => undefined)
   useEffect(() => {
     if (asked) return
+    if (!localStorage.getItem(MARK)) return show(false)
     asked = true
-    api<{ signedIn: boolean }>('GET', '/session').then((s) => setSignedIn(s.signedIn), () => setSignedIn(false))
+    api<{ signedIn: boolean }>('GET', '/session').then((s) => setSignedIn(s.signedIn), () => show(false))
   }, [])
   return value
 }

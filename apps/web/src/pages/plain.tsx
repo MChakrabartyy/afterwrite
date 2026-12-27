@@ -17,7 +17,7 @@ export const Privacy = () => (
     <p>Saved reports hold no content from the file. The name and the note are whatever you make them. A shared link shows all of this to anyone who has it, until you stop sharing.</p>
     <p>You can download or delete everything in <Link href="/settings">Settings</Link>. Deleting works at once.</p>
     <h2>Cookies and tracking</h2>
-    <p>One cookie keeps you signed in, for 30 days. There is no analytics, no advertising and nothing loaded from other companies.</p>
+    <p>One cookie keeps you signed in, for 30 days, and your browser remembers that you have signed in here. Without an account, neither is there. There is no analytics, no advertising and nothing loaded from other companies.</p>
     <p>The site runs on Cloudflare, which sees your IP address, as any host does. We use it to limit how often one visitor can call the API, and don’t save it with your account.</p>
   </div>
 )
