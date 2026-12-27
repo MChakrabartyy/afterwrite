@@ -2,25 +2,31 @@ import { DurableObject } from 'cloudflare:workers'
 import { LIMITS, Refusal, visitor, type Env } from './limits.ts'
 
 const MINUTE = 60_000
+type Count = { count: number; until: number }
 
 /**
  * Counts one caller's requests per minute. Each caller has one Gate for the whole world, so the count
  * is exact. Cloudflare's rate limit binding counts in each running copy of the Worker instead, and
  * on the live site it let three times the limit through.
  *
- * Counts stay in memory: Cloudflare only clears an object that has been quiet for a while.
+ * Counts are stored, because Cloudflare clears the memory of an object that is quiet for ten seconds.
+ * They are deleted when the minute ends.
  */
 export class Gate extends DurableObject {
-  #counts = new Map<string, { count: number; until: number }>()
-
   /** Milliseconds to wait, or 0 if the request may go ahead. */
-  take(what: string, most: number): number {
+  async take(what: string, most: number): Promise<number> {
     const now = Date.now()
-    let entry = this.#counts.get(what)
-    if (!entry || entry.until <= now) this.#counts.set(what, entry = { count: 0, until: now + MINUTE })
-    if (entry.count >= most) return entry.until - now
-    entry.count++
+    const stored = this.ctx.storage.kv.get<Count>(what)
+    const { count, until } = stored && stored.until > now ? stored : { count: 0, until: now + MINUTE }
+    if (count >= most) return until - now
+    this.ctx.storage.kv.put(what, { count: count + 1, until })
+    if (count === 0) await this.ctx.storage.setAlarm(until)
     return 0
+  }
+
+  /** The alarm is moved each time a count starts, so by now every count has ended. */
+  override async alarm(): Promise<void> {
+    await this.ctx.storage.deleteAll()
   }
 }
 

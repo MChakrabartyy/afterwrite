@@ -204,6 +204,14 @@ test('one address can only create a few accounts a minute', async () => {
   expect((await call('/session', { method: 'POST', body: 'a guess' })).status).toBe(429)
 })
 
+test('a pause does not start a new count, although Cloudflare clears the memory', { timeout: 40_000 }, async () => {
+  const call = visitor()
+  const guess = async () => (await call('/session', { method: 'POST', body: 'a guess' })).status
+  for (let i = 0; i < LIMITS.perSignIn - 1; i++) expect(await guess()).toBe(401)
+  await new Promise((resolve) => setTimeout(resolve, 12_000))
+  expect([await guess(), await guess()]).toEqual([401, 429])
+})
+
 test('one account can only make so many requests a minute, from any number of addresses', async () => {
   const { bearer } = await member()
   const codes = await Promise.all(Array.from({ length: 45 }, async () => (await visitor()('/mcp', {
