@@ -1,0 +1,27 @@
+{
+  "$schema": "../../node_modules/wrangler/config-schema.json",
+  "name": "afterwrite",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-12-17",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  // Pages are plain files, so they never start the Worker or use its daily allowance.
+  "assets": {
+    "directory": "dist",
+    "binding": "ASSETS",
+    "html_handling": "drop-trailing-slash",
+    "not_found_handling": "404-page",
+    "run_worker_first": ["/api/*", "/mcp"]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "afterwrite", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
+  ],
+  "durable_objects": { "bindings": [{ "name": "READER", "class_name": "Reader" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Reader"] }],
+  "ratelimits": [
+    { "name": "PER_VISITOR", "namespace_id": "7301", "simple": { "limit": 60, "period": 60 } },
+    { "name": "PER_SIGNUP", "namespace_id": "7302", "simple": { "limit": 5, "period": 60 } },
+    { "name": "PER_ACCOUNT", "namespace_id": "7303", "simple": { "limit": 30, "period": 60 } }
+  ]
+}
