@@ -82,6 +82,52 @@ test('a SQLite log goes back into its database, and SQLite accepts it', async ({
   const { n } = db.prepare('SELECT count(*) AS n FROM orders').get() as { n: number }
   db.close()
   await expect(page.getByText('its integrity check passed')).toContainText(`orders has ${n} rows`)
+  await expect(page.getByRole('heading', { name: 'Put it back' })).toBeVisible()
+})
+
+test('the two ways to recover a database are compared row by row', async ({ page }) => {
+  await page.goto('/open/recover?sample=orders.db-wal')
+  await page.getByRole('button', { name: 'Use the example’s orders.db' }).click()
+  const compare = page.locator('.compare')
+  await expect(compare.getByRole('heading', { name: 'What the choice changes' })).toBeVisible()
+  await expect(compare).toContainText('integrity check passes for both')
+  await expect(compare.getByText('Only if you keep what comes after').first()).toBeVisible()
+  expect(await compare.locator('tbody tr').count()).toBeGreaterThan(0)
+  expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => `${v.id}: ${v.nodes[0].html}`)).toEqual([])
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+})
+
+test('the comparison covers every table, and each copy keeps its own columns', async ({ page }, info) => {
+  const { DatabaseSync } = await import('node:sqlite')
+  const file = info.outputPath('shop.db')
+  const db = new DatabaseSync(file)
+  db.exec('PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0')
+  for (let i = 0; i < 120; i++) db.exec(`CREATE TABLE t${String(i).padStart(3, '0')} (n)`)
+  db.exec("CREATE TABLE people (id, email, admin); INSERT INTO people VALUES (1, 'bob@example.com', 0); INSERT INTO t118 VALUES (9007199254740993)")
+  db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+  const base = readFileSync(file)
+  db.exec('INSERT INTO t000 VALUES (1)')
+  db.exec('INSERT INTO t001 VALUES (1)')
+  db.exec('INSERT INTO t002 VALUES (1)') // Lost with the damaged write, whose end can't be trusted.
+  db.exec("INSERT INTO t119 VALUES ('last')")
+  db.exec('UPDATE t118 SET n = 9007199254740992')
+  db.exec('ALTER TABLE people DROP COLUMN email')
+  const log = readFileSync(`${file}-wal`)
+  db.close()
+  log[32 + 4120 + 500] ^= 1 // The page of the second write, after one 32-byte header and one 4,120-byte frame.
+
+  await page.goto('/open')
+  await page.locator('input[type=file]').setInputFiles({ name: 'shop.db-wal', mimeType: 'application/octet-stream', buffer: log })
+  await page.getByRole('link', { name: 'Recover', exact: true }).click()
+  await page.locator('input[type=file]').setInputFiles({ name: 'shop.db', mimeType: 'application/octet-stream', buffer: base })
+  const compare = page.locator('.compare')
+  await expect(compare.locator('summary b')).toHaveText(['people', 't118', 't119'])
+  await expect(compare).toContainText('from id, email, admin to id, admin')
+  const removed = compare.getByRole('region', { name: 'people: Only if you stop at the last good write' })
+  await expect(removed.locator('th')).toHaveText(['id', 'email', 'admin'])
+  await expect(removed.locator('td')).toHaveText(['1', 'bob@example.com', '0'])
+  await expect(compare.getByRole('region', { name: 'people: Only if you keep what comes after' }).locator('th')).toHaveText(['id', 'admin'])
+  await expect(compare.getByRole('region', { name: 't118: Only if you stop at the last good write' }).locator('td')).toHaveText('9007199254740993')
 })
 
 test('the crash point can be moved with the keyboard and by typing', async ({ page }) => {
@@ -93,6 +139,10 @@ test('the crash point can be moved with the keyboard and by typing', async ({ pa
   await page.getByRole('slider').press('Home')
   await expect(page.locator('.result b')).toHaveText('0 of 95')
   await page.getByRole('slider').press('End')
+  await expect(page.locator('.result b')).toHaveText('95 of 95')
+  await page.getByRole('button', { name: /fewer$/ }).click()
+  await expect(page.locator('.result b')).toHaveText('94 of 95')
+  await page.getByRole('button', { name: /more$/ }).click()
   await expect(page.locator('.result b')).toHaveText('95 of 95')
 })
 

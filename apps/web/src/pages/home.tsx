@@ -51,7 +51,7 @@ export function Home() {
           <ul className="does">
             <li>Finds the last good write by the same rules the program that wrote the file would use when it restarts.</li>
             <li>Tells an unfinished write, which is normal after a crash, from damage in the middle, which is not.</li>
-            <li>Shows what is still readable after the damage, and lets you decide whether to keep it.</li>
+            <li>Shows what is still readable after the damage. For a SQLite database, it lists the rows you would gain or lose by keeping it.</li>
             <li>Puts a SQLite log back into its database, then checks the result with SQLite itself.</li>
             <li>Cuts your log at hundreds of points and runs your own program on each piece, so you know it restarts.</li>
           </ul>

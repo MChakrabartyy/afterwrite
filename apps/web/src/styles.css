@@ -157,7 +157,12 @@ legend { font-weight: 650; font-size: 1.15rem; padding: 0; margin-bottom: .6rem;
 .option b { display: block; }
 .option input { accent-color: var(--stop); width: 1.15rem; height: 1.15rem; margin-top: .25rem; flex: none; }
 .result { font-size: 1.25rem; margin-top: 1.5rem; }
-.steps { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: 0 1rem; }
+.compare { border-top: 1px solid var(--line); margin-top: 2.5rem; }
+details { border-top: 1px solid var(--line); padding-block: .8rem; }
+summary { cursor: pointer; }
+.compare h3 { font-size: 1rem; font-weight: 600; margin: 1rem 0 .25rem; }
+.data { min-width: 0; font-size: .95rem; }
+.data th, .data td { padding-block: .35rem; white-space: nowrap; }
 .secret { background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: .9rem 1rem; }
 .note { white-space: pre-wrap; }
 

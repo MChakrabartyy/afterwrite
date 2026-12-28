@@ -3,7 +3,7 @@ import type { CrashPoint, Status } from '@afterwrite/engine'
 import { Link, useLocation, useSearch } from 'wouter'
 import { api, useSignedIn, type Case } from '../api.ts'
 import { ask, closeFile, download, fetchSample, openSample, useOpenFile, type OpenFile } from '../engine.ts'
-import type { DatabaseCheck, Row } from '../engine.worker.ts'
+import type { Comparison, DatabaseCheck, Row, TableDifference } from '../engine.worker.ts'
 import { SAMPLES } from '../samples.ts'
 import { bytes, CrashSlider, DropZone, Form, Legend, Notice, number, STATUS, Strip } from '../ui.tsx'
 import { Facts, stripLabel } from './report.tsx'
@@ -149,6 +149,68 @@ export const ReportPage = () => (
   </FilePage>
 )
 
+function Rows({ title, table, columns, rows, count }: { title: string; table: string; columns?: string[]; rows: string[][]; count: number }) {
+  if (!count) return null
+  return (
+    <>
+      <h3>{title}</h3>
+      <div className="scroll" tabIndex={0} role="region" aria-label={`${table}: ${title}`}>
+        <table className="data">
+          <thead><tr>{columns?.map((c, i) => <th key={i}>{c}</th>)}</tr></thead>
+          <tbody>{rows.map((cells, r) => <tr key={r}>{cells.map((cell, i) => <td key={i}>{cell}</td>)}</tr>)}</tbody>
+        </table>
+      </div>
+      {count > rows.length && <p>The first {rows.length} of {number(count)}.</p>}
+    </>
+  )
+}
+
+function columnChange({ strictColumns: before, salvagedColumns: after }: TableDifference): string | undefined {
+  if (!before) return 'This table only exists if you keep what comes after.'
+  if (!after) return 'This table is gone if you keep what comes after.'
+  return before.join('\0') === after.join('\0') ? undefined : `Keeping what comes after also changes the columns, from ${before.join(', ')} to ${after.join(', ')}.`
+}
+
+/** Shows what is at stake in the choice between the two copies, in the person's own rows. */
+function Compare({ file, database }: { file: OpenFile; database: Blob }) {
+  const [result, setResult] = useState<{ data?: Comparison; error?: string }>({})
+  useEffect(() => {
+    let current = true
+    ask('compare', database).then((data) => { if (current) setResult({ data }) }, (e: Error) => { if (current) setResult({ error: e.message }) })
+    return () => { current = false }
+  }, [database])
+  const { data, error } = result
+  if (error) return <Notice problem>{error}</Notice>
+  if (!data) return <Notice>Comparing the two copies…</Notice>
+  if (!data.strict.healthy) return <Notice problem>Even the copy up to the last good write has a problem: {data.strict.message}. This may not be the database that {file.name} belongs to.</Notice>
+  if (!data.salvaged.healthy) return <Notice problem>Keeping what comes after the damage would break this database: {data.salvaged.message}. Choose “Up to the last good write”.</Notice>
+  const changed = data.tables.filter((t) => t.addedCount || t.removedCount || t.strict !== t.salvaged || columnChange(t))
+  return (
+    <section className="compare">
+      <h2>What the choice changes</h2>
+      {!changed.length && <p>Nothing. {data.tables.some((t) => t.added === undefined) ? 'Every table has the same number of rows in both copies. The largest are too big to compare row by row.' : 'Both copies hold exactly the same rows.'}</p>}
+      {changed.map((t) => (
+        <details key={t.name} open={changed.length < 4}>
+          <summary><b>{t.name}</b> {number(t.strict)} rows up to the last good write, {number(t.salvaged)} with what comes after</summary>
+          {columnChange(t) && <p>{columnChange(t)}</p>}
+          {t.added
+            ? <><Rows title="Only if you keep what comes after" table={t.name} columns={t.salvagedColumns} rows={t.added} count={t.addedCount!} /><Rows title="Only if you stop at the last good write" table={t.name} columns={t.strictColumns} rows={t.removed!} count={t.removedCount!} /></>
+            : <p>This table is too large to compare row by row.</p>}
+        </details>
+      ))}
+      <p>SQLite’s integrity check passes for both. It can’t tell whether a later change makes sense without the lost one, so look at the rows.</p>
+    </section>
+  )
+}
+
+const PUT_BACK: Record<string, string[]> = {
+  database: ['Stop every program that uses the database.', 'Move the old database file away, together with its -wal and -shm files. Keep them until you are sure.', 'Give the recovered file the old name, then start your program.'],
+  'sqlite-wal': ['Stop every program that uses the database.', 'Keep a copy of the old log and its database.', 'Give this file the old log’s name, next to the database. SQLite reads it the next time the database is opened.'],
+  'redis-aof': ['Stop Redis.', 'Keep a copy of the old file.', 'Give this file the old name in the same folder, then start Redis.'],
+  jsonl: ['Keep a copy of the old file.', 'Give this file the old name. Programs that add lines can carry on from its end.'],
+  'afterwrite-log': ['Stop the program that writes the log, and keep a copy of the old file.', 'Give this file the old name, then start the program.'],
+}
+
 type Done = { kept: number; dropped: number; size: number; name: string; check?: DatabaseCheck }
 
 function Recover({ file }: { file: OpenFile }) {
@@ -204,17 +266,21 @@ function Recover({ file }: { file: OpenFile }) {
         <Notice problem={done.check && !done.check.healthy}>
           <p><b>{done.name}</b> is in your downloads. It holds {number(done.kept)} {unitName}s in {bytes(done.size)}. {done.dropped ? `${number(done.dropped)} ${done.dropped === 1 ? 'was' : 'were'} left out.` : 'Nothing was left out.'}</p>
           {done.check && (done.check.healthy
-            ? <p>SQLite opened it and its integrity check passed. {done.check.tables.map((t) => `${t.name} has ${number(t.rows)} rows`).join(', ')}.</p>
+            ? <p>SQLite opened it and its integrity check passed. {done.check.tables.slice(0, 20).map((t) => `${t.name} has ${number(t.rows)} rows`).join(', ')}{done.check.tables.length > 20 && `, and ${done.check.tables.length - 20} more tables`}.</p>
             : <p>SQLite found a problem in it: {done.check.message}. {salvage ? 'Try again with only what comes before the last good write.' : 'The database file may be damaged too, or may not be the one this log belongs to.'}</p>)}
         </Notice>
       )}
+      {done && done.check?.healthy !== false && (
+        <><h2>Put it back</h2><ol>{PUT_BACK[done.check ? 'database' : format].map((step) => <li key={step}>{step}</li>)}</ol></>
+      )}
+      {database && counts.readable > 0 && <Compare key={database.name + database.data.size} file={file} database={database.data} />}
     </>
   )
 }
 export const RecoverPage = () => <FilePage>{(file) => <Recover file={file} />}</FilePage>
 
 function Crash({ file }: { file: OpenFile }) {
-  const { report, steps, marks } = file
+  const { report, marks } = file
   const [cut, setCut] = useState(report.size)
   const [point, setPoint] = useState<CrashPoint>()
   useEffect(() => {
@@ -227,6 +293,10 @@ function Crash({ file }: { file: OpenFile }) {
       <h1>What if it had crashed earlier?</h1>
       <p>Drag the line. Everything to its right never reached the disk.</p>
       <CrashSlider size={report.size} marks={marks} cut={cut} onCut={setCut} label={stripLabel(report)} />
+      <p className="actions">
+        <button type="button" className="button second" disabled={cut === 0} onClick={async () => setCut(await ask('step', cut, -1))}>One {report.unitName} fewer</button>
+        <button type="button" className="button second" disabled={cut === report.size} onClick={async () => setCut(await ask('step', cut, 1))}>One {report.unitName} more</button>
+      </p>
       <Form action="Go to this byte" className="inline" onSubmit={async (data) => setCut(Math.min(report.size, Math.max(0, Number(data.get('cut')) || 0)))}>
         <label>Crash after byte <input key={cut} name="cut" type="number" min={0} max={report.size} defaultValue={cut} inputMode="numeric" /></label>
       </Form>
@@ -235,11 +305,6 @@ function Crash({ file }: { file: OpenFile }) {
           <b>{number(point.kept)} of {number(point.total)}</b> {report.unitName}s survive. {point.bytesDropped ? `${number(point.bytesDropped)} bytes after them would be dropped.` : 'No bytes would be dropped.'}
         </p>
       )}
-      <h2>Where one more is safe</h2>
-      <p>{steps.length < report.counts.safe ? `Evenly picked from ${number(report.counts.safe)} points.` : 'The byte at which each one can first be read whole.'}</p>
-      <ol className="steps">
-        {steps.map((s) => <li key={s.cut}><button type="button" className="quiet" onClick={() => setCut(s.cut)}>{number(s.cut)}</button> {report.unitName} {number(s.kept)}</li>)}
-      </ol>
       <p>To test your own program against these cuts, use <Link href="/docs/command-line">crash-test on the command line</Link>.</p>
     </>
   )
