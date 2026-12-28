@@ -192,17 +192,33 @@ test('the number of keys and cases in an account is limited', async () => {
 test('a visitor who sends too many requests is stopped, with wrong keys and unknown addresses too', async () => {
   for (const path of ['/status', '/nothing', '/cases']) {
     const call = visitor()
-    const codes: number[] = []
-    for (let i = 0; i < 70; i++) codes.push((await call(path, { headers: { authorization: 'Bearer awk_wrong' } })).status)
-    expect(codes.at(-1), path).toBe(429)
+    const codes = await Promise.all(Array.from({ length: 90 }, async () => (await call(path, { headers: { authorization: 'Bearer awk_wrong' } })).status))
+    expect(codes.filter((code) => code !== 429), path).toHaveLength(LIMITS.perVisitor)
   }
 })
 
 test('one address can only create a few accounts a minute', async () => {
   const call = visitor()
-  const codes: number[] = []
-  for (let i = 0; i < 7; i++) codes.push((await call('/accounts', { method: 'POST' })).status)
-  expect(codes.at(-1)).toBe(429)
+  const codes = await Promise.all(Array.from({ length: 12 }, async () => (await call('/accounts', { method: 'POST' })).status))
+  expect(codes.filter((code) => code === 201)).toHaveLength(LIMITS.perSignIn)
+  expect((await call('/session', { method: 'POST', body: 'a guess' })).status).toBe(429)
+})
+
+test('a pause does not start a new count, although Cloudflare clears the memory', { timeout: 40_000 }, async () => {
+  const call = visitor()
+  const guess = async () => (await call('/session', { method: 'POST', body: 'a guess' })).status
+  for (let i = 0; i < LIMITS.perSignIn - 1; i++) expect(await guess()).toBe(401)
+  await new Promise((resolve) => setTimeout(resolve, 12_000))
+  expect([await guess(), await guess()]).toEqual([401, 429])
+})
+
+test('one account can only make so many requests a minute, from any number of addresses', async () => {
+  const { bearer } = await member()
+  const codes = await Promise.all(Array.from({ length: 45 }, async () => (await visitor()('/mcp', {
+    method: 'POST', body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}', headers: { ...bearer, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+  })).status))
+  expect(codes.filter((code) => code === 200)).toHaveLength(LIMITS.perAccount)
+  expect(codes.filter((code) => code === 429)).toHaveLength(45 - LIMITS.perAccount)
 })
 
 test('the hosted MCP server works with the official client, and needs a key', async () => {

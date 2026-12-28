@@ -37,7 +37,7 @@ Pages are plain files and never start the Worker. The Worker checks the key and 
 ## Safety
 
 - The service uses no paid provider and holds no secrets. It runs on free plans without a payment card, so reaching a limit pauses it and cannot cost anything.
-- Every API and MCP request is rate limited, wrong keys included. Daily totals for reads, new accounts and saves are kept in the database. All limits are in [`apps/web/worker/limits.ts`](apps/web/worker/limits.ts).
+- Every API and MCP request is rate limited, wrong keys included. A Durable Object per caller counts exactly, because Cloudflare’s rate limit binding is approximate and let floods through. Daily totals for reads, new accounts and saves are kept in the database. All limits are in [`apps/web/worker/limits.ts`](apps/web/worker/limits.ts).
 - Accounts have no name, email or password. Keys are stored only as hashes.
 - Saved cases never hold content from a file.
 
