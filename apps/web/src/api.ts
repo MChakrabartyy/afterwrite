@@ -65,7 +65,11 @@ export function useSignedIn() {
     if (asked) return
     if (!localStorage.getItem(MARK)) return show(false)
     asked = true
-    api<{ signedIn: boolean }>('GET', '/session').then((s) => setSignedIn(s.signedIn), () => show(false))
+    // Someone can sign in while this is on its way, and then the answer is about the session before.
+    api<{ signedIn: boolean }>('GET', '/session').then(
+      (s) => { if (signedIn === undefined) setSignedIn(s.signedIn) },
+      () => { if (signedIn === undefined) show(false) },
+    )
   }, [])
   return value
 }
