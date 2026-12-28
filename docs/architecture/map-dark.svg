@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" role="img" aria-labelledby="t" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" fill="#dbe5e4">
+<title id="t">Map of Afterwrite: 21 notes and the 57 links between them</title>
+<rect width="1200" height="760" rx="14" fill="#161b1c"/>
+<g stroke="#3d4a4b" stroke-width="1.25">
+<line x1="472" y1="505" x2="212" y2="647"/>
+<line x1="472" y1="505" x2="672" y2="339"/>
+<line x1="472" y1="505" x2="769" y2="388"/>
+<line x1="672" y1="339" x2="842" y2="238"/>
+<line x1="672" y1="339" x2="769" y2="388"/>
+<line x1="672" y1="339" x2="652" y2="148"/>
+<line x1="314" y1="315" x2="528" y2="335"/>
+<line x1="314" y1="315" x2="459" y2="106"/>
+<line x1="1070" y1="359" x2="842" y2="238"/>
+<line x1="130" y1="382" x2="450" y2="394"/>
+<line x1="314" y1="315" x2="130" y2="382"/>
+<line x1="885" y1="50" x2="652" y2="148"/>
+<line x1="885" y1="50" x2="842" y2="238"/>
+<line x1="371" y1="186" x2="528" y2="335"/>
+<line x1="371" y1="186" x2="450" y2="394"/>
+<line x1="314" y1="315" x2="371" y2="186"/>
+<line x1="371" y1="186" x2="652" y2="148"/>
+<line x1="1008" y1="650" x2="818" y2="511"/>
+<line x1="1008" y1="650" x2="787" y2="623"/>
+<line x1="528" y1="335" x2="787" y2="623"/>
+<line x1="656" y1="438" x2="450" y2="394"/>
+<line x1="528" y1="335" x2="656" y2="438"/>
+<line x1="672" y1="339" x2="656" y2="438"/>
+<line x1="656" y1="438" x2="842" y2="238"/>
+<line x1="472" y1="505" x2="656" y2="438"/>
+<line x1="656" y1="438" x2="652" y2="148"/>
+<line x1="656" y1="438" x2="642" y2="633"/>
+<line x1="656" y1="438" x2="787" y2="623"/>
+<line x1="787" y1="623" x2="642" y2="633"/>
+<line x1="842" y1="238" x2="769" y2="388"/>
+<line x1="528" y1="335" x2="642" y2="633"/>
+<line x1="642" y1="633" x2="818" y2="511"/>
+<line x1="528" y1="335" x2="459" y2="106"/>
+<line x1="459" y1="106" x2="652" y2="148"/>
+<line x1="528" y1="335" x2="652" y2="148"/>
+<line x1="842" y1="238" x2="652" y2="148"/>
+<line x1="582" y1="512" x2="818" y2="511"/>
+<line x1="582" y1="512" x2="450" y2="394"/>
+<line x1="314" y1="315" x2="582" y2="512"/>
+<line x1="642" y1="633" x2="582" y2="512"/>
+<line x1="672" y1="339" x2="582" y2="512"/>
+<line x1="842" y1="238" x2="601" y2="244"/>
+<line x1="459" y1="106" x2="601" y2="244"/>
+<line x1="528" y1="335" x2="601" y2="244"/>
+<line x1="672" y1="339" x2="601" y2="244"/>
+<line x1="652" y1="148" x2="601" y2="244"/>
+<line x1="601" y1="244" x2="769" y2="388"/>
+<line x1="472" y1="505" x2="601" y2="244"/>
+<line x1="601" y1="244" x2="450" y2="394"/>
+<line x1="582" y1="512" x2="769" y2="388"/>
+<line x1="787" y1="623" x2="818" y2="511"/>
+<line x1="672" y1="339" x2="818" y2="511"/>
+<line x1="818" y1="511" x2="450" y2="394"/>
+<line x1="1070" y1="359" x2="818" y2="511"/>
+<line x1="528" y1="335" x2="450" y2="394"/>
+<line x1="672" y1="339" x2="450" y2="394"/>
+<line x1="314" y1="315" x2="450" y2="394"/>
+</g>
+<g>
+<circle cx="472" cy="505" r="16" fill="#4fd1bd"/>
+<circle cx="672" cy="339" r="24" fill="#4fd1bd"/>
+<circle cx="314" cy="315" r="18" fill="#7ea6ff"/>
+<circle cx="1070" cy="359" r="10" fill="#93a7a8"/>
+<circle cx="130" cy="382" r="10" fill="#93a7a8"/>
+<circle cx="885" cy="50" r="10" fill="#93a7a8"/>
+<circle cx="212" cy="647" r="8" fill="#93a7a8"/>
+<circle cx="371" cy="186" r="14" fill="#93a7a8"/>
+<circle cx="1008" cy="650" r="10" fill="#93a7a8"/>
+<circle cx="528" cy="335" r="24" fill="#fb8a4c"/>
+<circle cx="656" cy="438" r="22" fill="#c99af0"/>
+<circle cx="787" cy="623" r="16" fill="#fb8a4c"/>
+<circle cx="842" cy="238" r="20" fill="#4fd1bd"/>
+<circle cx="642" cy="633" r="16" fill="#7ea6ff"/>
+<circle cx="459" cy="106" r="14" fill="#fb8a4c"/>
+<circle cx="652" cy="148" r="22" fill="#4fd1bd"/>
+<circle cx="582" cy="512" r="18" fill="#c99af0"/>
+<circle cx="601" cy="244" r="22" fill="#c99af0"/>
+<circle cx="769" cy="388" r="16" fill="#4fd1bd"/>
+<circle cx="818" cy="511" r="20" fill="#c99af0"/>
+<circle cx="450" cy="394" r="24" fill="#7ea6ff"/>
+</g>
+<g text-anchor="middle" stroke="#161b1c" stroke-width="4" stroke-linejoin="round" paint-order="stroke">
+<text x="472" y="539" font-size="16" font-weight="600">Accounts</text>
+<text x="672" y="381" font-size="16" font-weight="600">API</text>
+<text x="314" y="351" font-size="16" font-weight="600">Command line</text>
+<text x="1070" y="384" font-size="13">Counting exactly</text>
+<text x="130" y="407" font-size="13">Files stay in the browser</text>
+<text x="885" y="75" font-size="13">Heavy work in Durable Objects</text>
+<text x="212" y="670" font-size="13">Keys instead of passwords</text>
+<text x="371" y="215" font-size="13">One engine everywhere</text>
+<text x="1008" y="675" font-size="13">The original program is the reference</text>
+<text x="528" y="377" font-size="16" font-weight="600">Engine</text>
+<text x="656" y="478" font-size="16" font-weight="600">Flows</text>
+<text x="787" y="657" font-size="16" font-weight="600">Formats</text>
+<text x="842" y="276" font-size="16" font-weight="600">Limits</text>
+<text x="642" y="667" font-size="16" font-weight="600">Log library</text>
+<text x="459" y="138" font-size="16" font-weight="600">MCP tools</text>
+<text x="652" y="188" font-size="16" font-weight="600">Reader</text>
+<text x="582" y="548" font-size="16" font-weight="600">Release</text>
+<text x="601" y="284" font-size="16" font-weight="600">Security</text>
+<text x="769" y="422" font-size="16" font-weight="600">Storage</text>
+<text x="818" y="549" font-size="16" font-weight="600">Tests</text>
+<text x="450" y="436" font-size="16" font-weight="600">Website</text>
+</g>
+<g font-size="14">
+<circle cx="190" cy="730" r="6" fill="#fb8a4c"/><text x="204" y="735">Engine</text>
+<circle cx="380" cy="730" r="6" fill="#7ea6ff"/><text x="394" y="735">On your computer</text>
+<circle cx="570" cy="730" r="6" fill="#4fd1bd"/><text x="584" y="735">Hosted</text>
+<circle cx="760" cy="730" r="6" fill="#c99af0"/><text x="774" y="735">Across all of it</text>
+<circle cx="950" cy="730" r="6" fill="#93a7a8"/><text x="964" y="735">Decisions</text>
+</g>
+</svg>
