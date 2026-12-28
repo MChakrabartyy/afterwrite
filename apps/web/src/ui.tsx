@@ -75,7 +75,7 @@ export function CrashSlider({ size, marks, cut, onCut, label, tall }: { size: nu
   )
 }
 
-const KINDS = 'SQLite -wal, Redis .aof, .jsonl or .awlog, up to 512 MB'
+const KINDS = <>SQLite <span className="whole">-wal</span>, Redis .aof, .jsonl or .awlog, up to 512 MB</>
 
 /** Takes a file from the button, or one dropped anywhere on the page. */
 export function DropZone() {
