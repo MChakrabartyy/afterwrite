@@ -4,6 +4,16 @@ Open the log a crash left behind, see the exact byte where the last good write e
 
 It reads SQLite write-ahead logs, Redis append-only files, JSON Lines, and its own crash-safe log. The website reads files in the browser and never uploads them. The same engine runs on the command line, in a web API and in an MCP server for AI assistants.
 
+**[Open Afterwrite](https://afterwrite.maniishaachakraborty.workers.dev)** and try it on a damaged sample, or on your own file.
+
+![A damaged SQLite log opened on the website: a map of the file, the page where it stops, and the reason](docs/screenshot.png)
+
+## Architecture
+
+<a href="docs/architecture/README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/architecture/map-dark.svg"><img src="docs/architecture/map-light.svg" alt="Graph of the parts of Afterwrite and the links between them"></picture></a>
+
+Each dot is a note about one part or one decision, and the lines are the links between them. [Start with the index](docs/architecture/README.md), or open `docs/architecture` as a vault in Obsidian. The shortest way in is [the engine](docs/architecture/engine.md), [the flows](docs/architecture/flows.md) and [security](docs/architecture/security.md).
+
 ## What it can't do
 
 - Bring back data that never reached the disk.
@@ -23,23 +33,12 @@ npm run dev   # the website, API and MCP server on this computer
 
 The first time, create the local database: `cd apps/web && npx wrangler d1 migrations apply afterwrite --local`.
 
-## How it is put together
-
 | Folder | What is in it |
 | --- | --- |
 | `packages/engine` | Reads, explains and repairs logs. No dependencies, no input or output. |
 | `packages/tools` | The MCP tools, shared by the local and the hosted server. |
-| `packages/afterwrite` | The command line, the local MCP server and the log library for Node. |
+| `packages/afterwrite` | The command line, the local MCP server and the log library for Node.js. |
 | `apps/web` | The website, and a Cloudflare Worker with the API, accounts and hosted MCP server. |
-
-Pages are plain files and never start the Worker. The Worker checks the key and the limits, and only then hands a file to a Durable Object to read, because the free plan gives an ordinary Worker 10 ms of computing.
-
-## Safety
-
-- The service uses no paid provider and holds no secrets. It runs on free plans without a payment card, so reaching a limit pauses it and cannot cost anything.
-- Every API and MCP request is rate limited, wrong keys included. A Durable Object per caller counts exactly, because Cloudflare’s rate limit binding is approximate and let floods through. Daily totals for reads, new accounts and saves are kept in the database. All limits are in [`apps/web/worker/limits.ts`](apps/web/worker/limits.ts).
-- Accounts have no name, email or password. Keys are stored only as hashes.
-- Saved cases never hold content from a file.
 
 ## Tests
 
@@ -51,4 +50,4 @@ npm run test:browser -w @afterwrite/web       # needs Chromium: npx playwright i
 npm run proof -w @afterwrite/web              # measures the numbers on the website again
 ```
 
-SQLite and Redis are the reference. Small logs are cut at every byte and changed at every byte, and each answer is compared with SQLite or `redis-check-aof`.
+SQLite and Redis are the reference. Small logs are cut at every byte and changed at every byte, and each answer is compared with SQLite or `redis-check-aof`. [What the tests cover, and what they don't](docs/architecture/tests.md).

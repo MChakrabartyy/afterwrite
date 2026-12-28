@@ -13,7 +13,8 @@
     "test": "vitest run",
     "typecheck": "tsc && tsc -p apps/web",
     "build": "npm run build -w @afterwrite/web",
-    "dev": "npm run dev -w @afterwrite/web"
+    "dev": "npm run dev -w @afterwrite/web",
+    "map": "node scripts/map.ts"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.6.0",

@@ -189,6 +189,28 @@ test('an account can save, note, share, unshare and delete a case', async ({ pag
   await expect(page.getByText('You need to be signed in for this.')).toBeVisible()
 })
 
+test('a late answer about an old session does not undo a new sign-in', async ({ page }) => {
+  let answer = () => {}
+  const late = new Promise<void>((resolve) => { answer = resolve })
+  // The first question comes from a session that has ended. It is answered only after the new sign-in.
+  await page.route('**/api/v1/session', async (route) => {
+    if (route.request().method() === 'POST') return route.fulfill({ status: 204 })
+    await late
+    await route.fulfill({ json: { signedIn: false } })
+  })
+  await page.route('**/api/v1/cases', (route) => route.fulfill({ json: { cases: [] } }))
+  await page.addInitScript(() => localStorage.setItem('afterwrite-signed-in', 'yes'))
+  await page.goto('/start')
+  await page.getByLabel('Account key').fill('aw-test')
+  await page.getByRole('button', { name: 'Sign in' }).click()
+  await expect(page.getByText('Nothing saved yet.')).toBeVisible()
+  const answered = page.waitForResponse((r) => r.url().endsWith('/session') && r.request().method() === 'GET')
+  answer()
+  await (await answered).finished()
+  await page.waitForTimeout(200)
+  await expect(page.getByText('Nothing saved yet.')).toBeVisible()
+})
+
 test('sign-in only continues to pages of this site', async ({ page }) => {
   // Answered here, because the real server allows one address only a few new accounts a minute.
   await page.route('**/api/v1/accounts', (route) => route.fulfill({ status: 201, json: { accountKey: 'aw-test' } }))
