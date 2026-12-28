@@ -5,7 +5,7 @@ import { CasePage, Cases, Settings, SharedPage, Start, StatusPage } from './page
 import { DocsApi, DocsCommandLine, DocsFiles, DocsLibrary, DocsMcp, DocsTesting } from './pages/docs.tsx'
 import { CrashPage, RecoverPage, ReportPage } from './pages/file.tsx'
 import { Home } from './pages/home.tsx'
-import { NotFound, Privacy } from './pages/plain.tsx'
+import { Limits, NotFound, Privacy } from './pages/plain.tsx'
 
 export interface Page { path: string; title: string; description?: string; page: ComponentType; hidden?: boolean }
 const about = 'Open the log a crash left behind, see where the last good write ends and why, and save a clean copy.'
@@ -19,12 +19,13 @@ export const PAGES: Page[] = [
   { path: '/shared', title: 'Shared report', page: SharedPage, hidden: true },
   { path: '/start', title: 'Sign in', page: Start, hidden: true },
   { path: '/settings', title: 'Settings', page: Settings, hidden: true },
-  { path: '/docs', title: 'How files are read', description: 'The rules Afterwrite follows for each kind of log.', page: DocsFiles },
+  { path: '/docs', title: 'How it works', description: 'The rules Afterwrite follows for each kind of log.', page: DocsFiles },
   { path: '/docs/command-line', title: 'Command line', description: 'Inspect, recover and crash-test logs from a terminal.', page: DocsCommandLine },
   { path: '/docs/library', title: 'Log library', description: 'An append-only log for Node that confirms a record only once it is on the disk.', page: DocsLibrary },
   { path: '/docs/api', title: 'Web API', description: 'Inspect and recover logs over HTTP.', page: DocsApi },
   { path: '/docs/mcp', title: 'MCP server', description: 'Let an AI assistant inspect and recover logs.', page: DocsMcp },
   { path: '/docs/testing', title: 'How it is tested', description: 'Compared with SQLite and Redis at every byte.', page: DocsTesting },
+  { path: '/limits', title: 'What it can and can’t do', description: 'What Afterwrite finds in a damaged log, and what no tool can bring back.', page: Limits },
   { path: '/privacy', title: 'Privacy', description: 'What Afterwrite stores, and what it does not.', page: Privacy },
   { path: '/status', title: 'Status', page: StatusPage, hidden: true },
 ]
@@ -42,7 +43,7 @@ function Header() {
     <header>
       <div className="wide">
         <Logo />
-        <nav aria-label="Main">{link('/open', 'Open a file')}{link('/docs', 'Docs')}{link('/cases', 'Cases')}{signedIn ? link('/settings', 'Settings') : link('/start', 'Sign in')}</nav>
+        <nav aria-label="Main">{link('/open', 'Open a file')}{link('/docs', 'How it works')}{signedIn ? <>{link('/cases', 'Cases')}{link('/settings', 'Settings')}</> : link('/start', 'Sign in')}</nav>
       </div>
     </header>
   )
@@ -62,7 +63,7 @@ function Body() {
     main.current?.focus({ preventScroll: true })
   }, [path])
   return (
-    <>
+    <div className={path === '/' ? 'front' : undefined}>
       <a href="#main" className="skip">Skip to the content</a>
       <Header />
       <main id="main" ref={main} tabIndex={-1}>
@@ -74,10 +75,10 @@ function Body() {
       <footer>
         <div className="wide">
           <p>Afterwrite is free, and its source is <a href="https://github.com/MChakrabartyy/afterwrite">on GitHub</a>. Found a file it gets wrong? <a href="https://github.com/MChakrabartyy/afterwrite/issues">Report it</a>.</p>
-          <nav aria-label="More"><Link href="/docs/testing">How it is tested</Link><Link href="/privacy">Privacy</Link><Link href="/status">Status</Link></nav>
+          <nav aria-label="More"><Link href="/docs/testing">How it is tested</Link><Link href="/limits">Limits</Link><Link href="/privacy">Privacy</Link><Link href="/status">Status</Link></nav>
         </div>
       </footer>
-    </>
+    </div>
   )
 }
 

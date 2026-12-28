@@ -28,3 +28,30 @@ export const NotFound = () => (
     <p>The address may be mistyped, or the page has moved. <Link href="/">Go to the start</Link> or <Link href="/open">open a file</Link>.</p>
   </div>
 )
+
+export const Limits = () => (
+  <div className="wide">
+    <h1>What it can and can’t do</h1>
+    <div className="split">
+      <section>
+        <h2>It can</h2>
+        <ul className="does">
+          <li>Find the last good write by the same rules the program that wrote the file would use when it restarts.</li>
+          <li>Tell an unfinished write, which is normal after a crash, from damage in the middle, which is not.</li>
+          <li>Show what is still readable after the damage. For a SQLite database, it lists the rows you would gain or lose by keeping it.</li>
+          <li>Put a SQLite log back into its database, then check the result with SQLite itself.</li>
+          <li>Cut your log at hundreds of points and run your own program on each piece, so you know it restarts.</li>
+        </ul>
+      </section>
+      <section>
+        <h2>It can’t</h2>
+        <ul className="doesnt">
+          <li>Bring back data that never reached the disk. If it isn’t in the file, it is gone.</li>
+          <li>Repair the damaged record itself. It keeps what is whole and leaves out what isn’t.</li>
+          <li>Read a SQLite database file on its own, a Redis RDB snapshot, or logs from Postgres and MySQL.</li>
+          <li>Notice a line of JSON that was changed but is still valid JSON. That format carries no checksum.</li>
+        </ul>
+      </section>
+    </div>
+  </div>
+)

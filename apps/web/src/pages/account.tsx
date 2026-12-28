@@ -3,6 +3,7 @@ import { Link, useLocation, useSearch } from 'wouter'
 import { api, setSignedIn, useApi, useSignedIn, type ApiKey, type Case, type Shared } from '../api.ts'
 import { Copy, day, Form, Notice, number } from '../ui.tsx'
 import { SavedReport } from './report.tsx'
+import { SampleStrip } from './sample-files.tsx'
 
 const text = (data: FormData, name: string) => String(data.get(name) ?? '').trim()
 
@@ -74,7 +75,24 @@ function CaseList() {
     </ul>
   )
 }
-export const Cases = () => <div className="wide"><h1>Saved cases</h1><Members><CaseList /></Members></div>
+const ExampleCase = () => (
+  <>
+    <h1>Keep what you found, and show someone</h1>
+    <p>A case keeps the report, never the file. Add a note, share it by link or print it. You need an account to save one: a single key, with no email.</p>
+    <p className="actions"><Link href="/start" className="button">Sign in or create an account</Link></p>
+    <figure className="example-case">
+      <figcaption>An example</figcaption>
+      <h2>Transaction 53 is damaged. The 52 transactions before it are intact, and 11 transactions after it can still be read.</h2>
+      <SampleStrip file="orders.db-wal" />
+      <p><b>orders.db-wal</b> Last good write ends at byte 275,656. Page 265 does not match its checksum.</p>
+      <p className="example-note">Copied both files before restarting the shop. Went back over orders 331 to 365 by hand, then replaced the disk.</p>
+    </figure>
+  </>
+)
+export function Cases() {
+  const signedIn = useSignedIn()
+  return <div className="wide">{signedIn === false ? <ExampleCase /> : <><h1>Saved cases</h1><Members><CaseList /></Members></>}</div>
+}
 
 function OneCase({ id }: { id: string }) {
   const [, go] = useLocation()

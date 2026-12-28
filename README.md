@@ -6,7 +6,7 @@ It reads SQLite write-ahead logs, Redis append-only files, JSON Lines, and its o
 
 **[Open Afterwrite](https://afterwrite.maniishaachakraborty.workers.dev)** and try it on a damaged sample, or on your own file.
 
-![A damaged SQLite log opened on the website: a map of the file, the page where it stops, and the reason](docs/screenshot.png)
+![The first page of the website: a damaged SQLite log drawn from its first byte to its last, with the 330 orders SQLite shows beside the 365 the file still holds](docs/screenshot.png)
 
 ## Architecture
 

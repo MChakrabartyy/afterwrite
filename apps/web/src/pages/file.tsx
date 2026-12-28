@@ -4,9 +4,9 @@ import { Link, useLocation, useSearch } from 'wouter'
 import { api, useSignedIn, type Case } from '../api.ts'
 import { ask, closeFile, download, fetchSample, openSample, useOpenFile, type OpenFile } from '../engine.ts'
 import type { Comparison, DatabaseCheck, Row, TableDifference } from '../engine.worker.ts'
-import { SAMPLES } from '../samples.ts'
 import { bytes, CrashSlider, DropZone, Form, Legend, Notice, number, STATUS, Strip } from '../ui.tsx'
 import { Facts, stripLabel } from './report.tsx'
+import { SampleFiles } from './sample-files.tsx'
 
 const TABS = [['/open', 'Report'], ['/open/recover', 'Recover'], ['/open/crash-test', 'Crash test']] as const
 
@@ -44,9 +44,7 @@ function FilePage({ children }: { children: (file: OpenFile) => ReactNode }) {
       <DropZone />
       <h2>Or try an example</h2>
       <p>Each was written by the real program, then damaged for this page the way a crash or a failing disk would.</p>
-      <ul className="samples">
-        {SAMPLES.map((s) => <li key={s.file}><Link href={`/open?sample=${s.file}`}><b>{s.file}</b><span>{s.story}</span></Link></li>)}
-      </ul>
+      <SampleFiles />
     </div>
   )
 }
