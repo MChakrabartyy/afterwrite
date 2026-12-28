@@ -7,19 +7,15 @@ import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { build as bundle } from 'esbuild'
 import { build } from 'vite'
-import { inspect } from '@afterwrite/engine'
+import { homeData } from './home-data.ts'
 
 const web = join(import.meta.dirname, '..')
 const dist = join(web, 'dist')
 const server = join(web, '.server')
 const tool = join(web, '../../packages/afterwrite')
 
-// The map on the first page is there before any script runs, so its data is part of the page.
-const example = inspect(new Uint8Array(readFileSync(join(web, 'public/samples/orders.db-wal'))), { format: 'sqlite-wal' })
-writeFileSync(join(web, 'src/home.json'), `${JSON.stringify({
-  format: example.format, size: example.size, headerEnd: example.headerEnd,
-  units: example.units.map(({ start, end, complete, status }) => ({ start, end, complete, status })),
-})}\n`)
+// What the first page shows is there before any script runs, so its data is part of the page.
+writeFileSync(join(web, 'src/home.json'), `${JSON.stringify(homeData(join(web, 'public/samples')))}\n`)
 
 const configFile = join(web, 'vite.config.ts')
 await build({ configFile, logLevel: 'warn', build: { outDir: dist, emptyOutDir: true } })
@@ -27,6 +23,9 @@ await build({ configFile, logLevel: 'warn', build: { outDir: server, emptyOutDir
 
 const { fullTitle, PAGES, render } = await import(pathToFileURL(join(server, 'server.js')).href) as typeof import('../src/server.tsx')
 const template = readFileSync(join(dist, 'index.html'), 'utf8')
+// Sites that show a preview of a link only accept a picture with a full address.
+const site = process.env.SITE_URL ?? 'https://afterwrite.maniishaachakraborty.workers.dev'
+const picture = `\n    <meta property="og:image" content="${site}/preview.png" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta property="og:image:alt" content="A damaged SQLite log drawn from its first byte to its last. SQLite shows 330 orders, and the file holds 365." />\n    <meta name="twitter:card" content="summary_large_image" />`
 const escape = (text: string) => text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
 const write = (file: string, title: string, head: string, page: string) => {
   mkdirSync(dirname(join(dist, file)), { recursive: true })
@@ -36,7 +35,7 @@ const write = (file: string, title: string, head: string, page: string) => {
 for (const page of PAGES) {
   const title = fullTitle(page)
   const head = page.hidden ? '<meta name="robots" content="noindex" />'
-    : `<meta name="description" content="${escape(page.description!)}" />\n    <meta property="og:title" content="${escape(title)}" />\n    <meta property="og:description" content="${escape(page.description!)}" />`
+    : `<meta name="description" content="${escape(page.description!)}" />\n    <meta property="og:title" content="${escape(title)}" />\n    <meta property="og:description" content="${escape(page.description!)}" />${picture}`
   write(page.path === '/' ? 'index.html' : `${page.path.slice(1)}.html`, title, head, render(page.path))
 }
 write('404.html', fullTitle(), '<meta name="robots" content="noindex" />', render('/no-such-page'))

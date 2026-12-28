@@ -31,9 +31,19 @@ function compareSqlite() {
   // The first transaction makes the table, so SQLite shows one row fewer than there are transactions.
   const agrees = (bytes: Uint8Array) => safeEnd(bytes, 'sqlite-wal').kept - 1 === sqliteRows(dir, database, new Uint8Array(bytes))
   let [cuts, changes, differences] = [0, 0, 0]
-  for (let cut = 0; cut <= log.length; cut++, cuts++) if (!agrees(log.slice(0, cut))) differences++
+  // Where each program's answer changes as the file gets longer, for the drawing on the first page.
+  const steps: Record<'sqlite' | 'afterwrite', [bytes: number, rows: number][]> = { sqlite: [], afterwrite: [] }
+  const note = (who: keyof typeof steps, cut: number, rows: number) => { if (steps[who].at(-1)?.[1] !== rows) steps[who].push([cut, rows]) }
+  for (let cut = 0; cut <= log.length; cut++, cuts++) {
+    const part = log.slice(0, cut)
+    // Without a whole first transaction there is no table, which SQLite reports as -1 rows.
+    const [ours, theirs] = [safeEnd(part, 'sqlite-wal').kept - 1, sqliteRows(dir, database, new Uint8Array(part))]
+    note('afterwrite', cut, ours)
+    note('sqlite', cut, theirs)
+    if (ours !== theirs) differences++
+  }
   for (let at = 0; at < log.length; at++, changes++) if (!agrees(flipped(log, at))) differences++
-  return { cuts, changes, differences }
+  return { cuts, changes, differences, steps }
 }
 
 async function compareRedis() {

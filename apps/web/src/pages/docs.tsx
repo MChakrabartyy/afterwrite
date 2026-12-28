@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react'
+import type { Status } from '@afterwrite/engine'
 import { Link, useLocation } from 'wouter'
 import { LIMITS } from '../../worker/limits.ts'
 import proof from '../proof.json'
-import { Code, number, useSite } from '../ui.tsx'
+import { Code, number, Staircase, useSite } from '../ui.tsx'
+import { SampleStrip } from './sample-files.tsx'
 
 const PAGES = [
-  ['/docs', 'How files are read'], ['/docs/command-line', 'Command line'], ['/docs/library', 'Log library'],
+  ['/docs', 'How it works'], ['/docs/command-line', 'Command line'], ['/docs/library', 'Log library'],
   ['/docs/api', 'Web API'], ['/docs/mcp', 'MCP server'], ['/docs/testing', 'How it is tested'],
 ] as const
 
@@ -19,27 +21,34 @@ function Doc({ children }: { children: ReactNode }) {
   )
 }
 
+const Key = ({ status, children }: { status: Status; children: string }) => <dt><i className={status} aria-hidden="true" />{children}</dt>
+
 export const DocsFiles = () => (
   <Doc>
-    <h1>How files are read</h1>
-    <p>Afterwrite follows the rules of the program that wrote the file. It walks from the first byte, accepts each write that is whole, and stops at the first one that isn’t. Everything before that point is what the program would keep when it restarts.</p>
-    <p>Then it does something the program doesn’t: it keeps reading, and reports what is still whole after the stop.</p>
-    <h2>The five states</h2>
-    <dl className="terms">
-      <dt>Kept</dt><dd>Whole, and before the stop. The program would keep it too.</dd>
-      <dt>Unfinished</dt><dd>The start of a write that never completed. Normal after a crash, and no sign of a bad disk.</dd>
-      <dt>Damaged</dt><dd>All there, but not what was written. A crash alone rarely does this in the middle of a file, so check the disk.</dd>
-      <dt>Readable after the stop</dt><dd>Whole, but the program would drop it, because something before it is missing.</dd>
-      <dt>Left from earlier use</dt><dd>Old pages that SQLite had not overwritten yet. Nothing was lost.</dd>
+    <h1>It reads the file the way its own program would, then keeps going</h1>
+    <figure className="picture">
+      <SampleStrip file="orders.db-wal" label="A SQLite log: 52 transactions kept, one damaged, and 11 readable after it." />
+      <figcaption>Every block is one transaction, drawn at its real size.</figcaption>
+    </figure>
+    <p>Afterwrite walks from the first byte, accepts each write that is whole, and stops at the first one that isn’t. The program that wrote the file would keep everything before that point when it restarts. Then Afterwrite reads on, and reports what is still whole after the stop.</p>
+    <dl className="states">
+      <div><Key status="safe">Kept</Key><dd>Whole, and before the stop. The program would keep it too.</dd></div>
+      <div><Key status="unfinished">Unfinished</Key><dd>The start of a write that never completed. Normal after a crash, and no sign of a bad disk.</dd></div>
+      <div><Key status="damaged">Damaged</Key><dd>All there, but not what was written. A crash alone rarely does this in the middle of a file, so check the disk.</dd></div>
+      <div><Key status="readable">Readable after the stop</Key><dd>Whole, but the program would drop it, because something before it is missing.</dd></div>
+      <div><Key status="leftover">Left from earlier use</Key><dd>Old pages that SQLite had not overwritten yet. Nothing was lost.</dd></div>
     </dl>
     <h2>SQLite write-ahead log</h2>
     <p>Every page in the log has a checksum that continues from the page before, and a transaction ends at a page marked as its last. SQLite stops at the first checksum that doesn’t match. Afterwrite does the same, then looks for the place where the chain picks up again.</p>
     <p>Copy both files, <code>app.db</code> and <code>app.db-wal</code>, before you open the database. When SQLite opens and closes it, it folds the log in and deletes it.</p>
     <h2>Redis append-only file</h2>
+    <Link href="/open?sample=jobs.aof" className="picture" aria-label="Open the example jobs.aof"><SampleStrip file="jobs.aof" /></Link>
     <p>The file is a list of commands. Everything from MULTI to EXEC counts as one, because Redis drops a transaction whose EXEC is missing. Since Redis 7 the log is a folder of files. Open the one that ends in <code>.incr.aof</code>. A file that starts with an RDB snapshot can’t be read.</p>
     <h2>JSON Lines</h2>
+    <Link href="/open?sample=training.jsonl" className="picture" aria-label="Open the example training.jsonl"><SampleStrip file="training.jsonl" /></Link>
     <p>Each line must be a complete JSON value. There is no checksum, so a changed line that is still valid JSON goes unnoticed. A last line without a line break is kept if it is complete.</p>
     <h2>Afterwrite log</h2>
+    <Link href="/open?sample=payments.awlog" className="picture" aria-label="Open the example payments.awlog"><SampleStrip file="payments.awlog" /></Link>
     <p>Each record carries its length, its number and a CRC-32 of its contents, so a changed byte, a missing record and a cut-off end are told apart.</p>
   </Doc>
 )
@@ -178,9 +187,10 @@ export function DocsMcp() {
 const FORMAT_NAMES: Record<string, string> = { 'sqlite-wal': 'SQLite log', 'redis-aof': 'Redis log', jsonl: 'JSON Lines', 'afterwrite-log': 'Afterwrite log' }
 export const DocsTesting = () => (
   <Doc>
-    <h1>How it is tested</h1>
-    <p>A recovery tool that is wrong is worse than none. So wherever the original program can answer the same question, its answer is the test.</p>
+    <h1>A recovery tool that is wrong is worse than none</h1>
+    <p>So wherever the original program can answer the same question, its answer is the test.</p>
     <h2>Every byte, compared</h2>
+    <Staircase steps={proof.sqlite.steps} cuts={proof.sqlite.cuts} />
     <p>We make a small file with the real program. Then we cut it at every byte, and separately change every byte, and ask both sides what survives.</p>
     <div className="scroll" tabIndex={0} role="region" aria-label="Comparison results">
       <table>

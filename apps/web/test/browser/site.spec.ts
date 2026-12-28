@@ -19,7 +19,7 @@ const test = base.extend<{ clean: void }>({
 const opened = (page: Page) => expect(page.getByRole('navigation', { name: 'This file' })).toBeVisible()
 
 for (const path of ['/', '/open', '/open?sample=orders.db-wal', '/open/recover?sample=orders.db-wal', '/open/crash-test?sample=jobs.aof',
-  '/start', '/settings', '/cases', '/docs', '/docs/command-line', '/docs/library', '/docs/api', '/docs/mcp', '/docs/testing', '/privacy', '/status', '/nowhere']) {
+  '/start', '/settings', '/cases', '/docs', '/docs/command-line', '/docs/library', '/docs/api', '/docs/mcp', '/docs/testing', '/limits', '/privacy', '/status', '/nowhere']) {
   test(`${path} is accessible and fits the screen`, async ({ page }) => {
     await page.goto(path)
     if (path.includes('sample')) await opened(page)
@@ -34,10 +34,27 @@ test('a file from this device is read without being sent anywhere', async ({ pag
   await page.goto('/')
   const sent: string[] = []
   page.on('request', (r) => { if (r.method() !== 'GET') sent.push(r.url()) })
-  await page.locator('input[type=file]').setInputFiles(join(samples, 'training.jsonl'))
+  await page.locator('input[type=file]').first().setInputFiles(join(samples, 'training.jsonl'))
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Line 306 is damaged\. The 305 lines before it are intact/)
   await expect(page.getByText('28,603')).toBeVisible()
   expect(sent).toEqual([])
+})
+
+test('a file dropped anywhere on the first page opens', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('button', { name: 'Back to the whole file' })).toHaveCount(0)
+  const drag = (type: string) => page.evaluate((type) => {
+    const data = new DataTransfer()
+    data.items.add(new File(['{"step":1}\n{"step":2}\n'], 'dropped.jsonl'))
+    document.querySelector('.proof')!.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }))
+  }, type)
+  await expect(async () => {
+    await drag('dragover')
+    await expect(page.getByText('Let go to open it').first()).toBeVisible({ timeout: 500 })
+  }).toPass()
+  await drag('drop')
+  await opened(page)
+  await expect(page.getByText('dropped.jsonl').first()).toBeVisible()
 })
 
 test('visitors without an account never use the server', async ({ page }) => {
@@ -47,6 +64,43 @@ test('visitors without an account never use the server', async ({ page }) => {
     await page.goto(path, { waitUntil: 'networkidle' })
   }
   expect(calls).toEqual([])
+})
+
+test('the first page shows the rows each crash would leave', async ({ page }) => {
+  await page.goto('/')
+  const [sqlite, file] = [page.getByRole('region', { name: 'What SQLite opens' }), page.getByRole('region', { name: 'What the file still holds' })]
+  await expect(sqlite).toContainText('330 orders')
+  await expect(sqlite).toContainText('35 orders are not here')
+  await expect(file).toContainText('365 orders')
+  await expect(file.locator('tbody tr').nth(3)).toHaveText('331Bilal2 × Desk lamp$64')
+  // The real file has to agree with the numbers in the page.
+  const { DatabaseSync } = await import('node:sqlite')
+  const { cpSync, mkdtempSync } = await import('node:fs')
+  const folder = mkdtempSync(join((await import('node:os')).tmpdir(), 'afterwrite-shop-'))
+  for (const name of ['orders.db', 'orders.db-wal']) cpSync(join(samples, name), join(folder, name))
+  const db = new DatabaseSync(join(folder, 'orders.db'))
+  expect(db.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' })
+  expect(db.prepare('SELECT count(*) AS n, max(id) AS last FROM orders').get()).toEqual({ n: 330, last: 330 })
+  db.close()
+
+  await page.getByRole('slider').press('Home')
+  await expect(sqlite).toContainText('160 orders')
+  await expect(file).toContainText('160 orders')
+  await expect(sqlite.locator('tbody tr')).toHaveCount(8)
+  await expect(page.getByText('orders are not here')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Back to the whole file' }).click()
+  await expect(file).toContainText('365 orders')
+})
+
+test('Cases is in the menu only for people who are signed in', async ({ page }) => {
+  await page.route('**/api/v1/session', (route) => route.fulfill({ json: { signedIn: true } }))
+  const cases = page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Cases' })
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible()
+  await expect(cases).toHaveCount(0)
+  await page.evaluate(() => localStorage.setItem('afterwrite-signed-in', 'yes'))
+  await page.reload()
+  await expect(cases).toBeVisible()
 })
 
 test('a file that is not a log says so', async ({ page }) => {
@@ -185,8 +239,10 @@ test('an account can save, note, share, unshare and delete a case', async ({ pag
   await page.goto('/settings')
   await page.getByRole('button', { name: 'Delete my account' }).click()
   await page.getByRole('button', { name: 'Delete everything' }).click()
-  await page.goto('/cases')
+  await page.goto('/settings')
   await expect(page.getByText('You need to be signed in for this.')).toBeVisible()
+  await page.goto('/cases')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Keep what you found, and show someone')
 })
 
 test('a late answer about an old session does not undo a new sign-in', async ({ page }) => {

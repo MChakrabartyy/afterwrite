@@ -14,21 +14,43 @@ const SHAPE: Record<Status, [y: number, height: number]> = {
   safe: [14, 56], damaged: [2, 80], unfinished: [2, 80], readable: [34, 36], leftover: [58, 12],
 }
 
-type Mark = { start: number; end: number; status: Status }
+export type Mark = { start: number; end: number; status: Status }
 
 /** The file from its first byte to its last. Height and colour both say what happened to each part. */
 export function Strip({ size, marks, cut, label }: { size: number; marks: Mark[]; cut?: number; label: string }) {
   const at = (n: number) => `${(100 * n) / size}%`
+  const tall = (n: number) => `${(100 * n) / 84}%`
   const headerEnd = marks[0]?.start ?? 0
   return (
-    <svg className={marks.length > 150 ? 'strip dense' : 'strip'} role="img" aria-label={label} width="100%" height="84">
-      <rect className="track" x="0" y="69" width="100%" height="1" />
-      {headerEnd > 0 && <rect className="leftover" x="0" y="58" width={at(headerEnd)} height="12" />}
+    <svg className={marks.length > 150 ? 'strip dense' : 'strip'} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })} width="100%">
+      <rect className="track" x="0" y={tall(69)} width="100%" height="1" />
+      {headerEnd > 0 && <rect className="leftover" x="0" y={tall(58)} width={at(headerEnd)} height={tall(12)} />}
       {marks.map((m) => (
-        <rect key={m.start} className={m.status} x={at(m.start)} y={SHAPE[m.status][0]} width={at(m.end - m.start)} height={SHAPE[m.status][1]} />
+        <rect key={m.start} className={m.status} x={at(m.start)} y={tall(SHAPE[m.status][0])} width={at(m.end - m.start)} height={tall(SHAPE[m.status][1])} />
       ))}
-      {cut !== undefined && <rect className="never" x={at(cut)} y="0" width={at(size - cut)} height="84" />}
+      {cut !== undefined && <rect className="never" x={at(cut)} y="0" width={at(size - cut)} height="100%" />}
     </svg>
+  )
+}
+
+type Steps = number[][]
+/** What two programs keep of one file, for every place it can be cut. A disagreement shows as the line leaving the blue area. */
+export function Staircase({ steps, cuts }: { steps: { sqlite: Steps; afterwrite: Steps }; cuts: number }) {
+  const top = Math.max(...steps.sqlite.map(([, rows]) => rows)) + 1
+  const line = (points: Steps) => points.map(([x, rows], i) => `${i ? `H${x}V` : `M${x} `}${top - rows - 1}`).join('') + `H${cuts}`
+  return (
+    <figure className="staircase">
+      <svg viewBox={`0 ${-.15} ${cuts} ${top + .3}`} preserveAspectRatio="none" role="img"
+        aria-label={`Transactions kept after cutting one SQLite log at each of ${number(cuts)} places. It climbs from 0 to ${top} in steps, and both programs climb at the same bytes.`}>
+        <path className="sqlite" d={`${line(steps.sqlite)}V${top}H0Z`} />
+        <path className="afterwrite" d={line(steps.afterwrite)} />
+      </svg>
+      <figcaption>
+        <span><i className="sqlite" aria-hidden="true" />What SQLite keeps</span>
+        <span><i className="afterwrite" aria-hidden="true" />What Afterwrite says it keeps</span>
+        <span>One log of {top} transactions, cut at each of {number(cuts)} places from left to right</span>
+      </figcaption>
+    </figure>
   )
 }
 
@@ -43,9 +65,9 @@ export function Legend({ counts }: { counts: Report['counts'] }) {
 }
 
 /** A strip with a crash point that can be dragged, or moved with the arrow keys. */
-export function CrashSlider({ size, marks, cut, onCut, label }: { size: number; marks: Mark[]; cut: number; onCut: (cut: number) => void; label: string }) {
+export function CrashSlider({ size, marks, cut, onCut, label, tall }: { size: number; marks: Mark[]; cut: number; onCut: (cut: number) => void; label: string; tall?: boolean }) {
   return (
-    <div className="crash">
+    <div className={tall ? 'crash tall' : 'crash'}>
       <Strip size={size} marks={marks} cut={cut} label={label} />
       <input type="range" min={0} max={size} step={Math.max(1, Math.round(size / 2000))} value={cut} aria-label="Crash after this many bytes"
         aria-valuetext={`${number(cut)} of ${number(size)} bytes written`} onChange={(e) => onCut(Number(e.target.value))} />
@@ -53,6 +75,9 @@ export function CrashSlider({ size, marks, cut, onCut, label }: { size: number; 
   )
 }
 
+const KINDS = 'SQLite -wal, Redis .aof, .jsonl or .awlog, up to 512 MB'
+
+/** Takes a file from the button, or one dropped anywhere on the page. */
 export function DropZone() {
   const [, go] = useLocation()
   const [over, setOver] = useState(false)
@@ -62,13 +87,29 @@ export function DropZone() {
     void openFile(file)
     go('/open')
   }
+  const latest = useRef(take)
+  latest.current = take
+  useEffect(() => {
+    const files = (e: DragEvent) => e.dataTransfer?.types.includes('Files')
+    const drag = (e: DragEvent) => { if (files(e)) { e.preventDefault(); setOver(true) } }
+    const leave = (e: DragEvent) => { if (!e.relatedTarget) setOver(false) }
+    const drop = (e: DragEvent) => {
+      setOver(false)
+      // A page can have two of these, and only one may open the file.
+      if (!files(e) || e.defaultPrevented) return
+      e.preventDefault()
+      latest.current(e.dataTransfer!.files[0])
+    }
+    addEventListener('dragover', drag)
+    addEventListener('dragleave', leave)
+    addEventListener('drop', drop)
+    return () => { removeEventListener('dragover', drag); removeEventListener('dragleave', leave); removeEventListener('drop', drop) }
+  }, [])
   return (
-    <div className={over ? 'drop over' : 'drop'}
-      onDragOver={(e) => { e.preventDefault(); setOver(true) }} onDragLeave={() => setOver(false)}
-      onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files[0]) }}>
+    <div className={over ? 'drop dragged' : 'drop'}>
       <input id={id} type="file" className="hidden-input" onChange={(e) => { take(e.target.files?.[0]); e.target.value = '' }} />
       <label htmlFor={id} className="button">Choose a log file</label>
-      <p>or drop one here. It is read on this device and never uploaded.</p>
+      <p>{over ? <b>Let go to open it</b> : 'or drop one anywhere on this page.'} {KINDS}. It stays on your device.</p>
     </div>
   )
 }

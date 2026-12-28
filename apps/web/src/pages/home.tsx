@@ -3,99 +3,128 @@ import { crashAt, Scan, type FormatName, type Unit } from '@afterwrite/engine'
 import { Link } from 'wouter'
 import example from '../home.json'
 import proof from '../proof.json'
-import { bytes, Code, CrashSlider, DropZone, number, useSite } from '../ui.tsx'
+import { bytes, CrashSlider, DropZone, number, Staircase } from '../ui.tsx'
+import { SampleFiles } from './sample-files.tsx'
+
+type Order = [id: number, customer: string, item: string, quantity: number, cents: number]
 
 const scan = new Scan(example.format as FormatName, example.size, example.headerEnd, example.units.map((u) => ({ ...u, number: 0, parts: 1 }) as Unit))
+const { before, counts } = example.orders
+const rows = example.orders.rows as Order[]
+const newest = rows.at(-1)![0]
+const firstRow = rows[0][0]
+const stop = example.units.findIndex((u) => u.status !== 'safe')
 const compared = proof.sqlite.cuts + proof.sqlite.changes + proof.redis.cuts + proof.redis.changes
+const differences = proof.sqlite.differences + proof.redis.differences
 
-function Example() {
-  const [cut, setCut] = useState(example.size)
-  const { kept, total, bytesDropped } = crashAt(scan, cut)
-  const whole = cut === example.size
+const LINES = 8
+const SHARED = 3
+const money = (cents: number) => `$${(cents / 100).toLocaleString('en')}`
+
+/** The newest orders in one copy of the database. Both copies start at the same order, so a missing one leaves a gap. */
+function Ledger({ title, note, total, from, hidden, last }: { title: string; note: string; total: number; from: number; hidden: number; last: number }) {
+  const shown = rows.filter(([id]) => id >= from && id < from + LINES && id <= total)
   return (
-    <section className="example" aria-labelledby="example-title">
-      <div className="wide">
-        <h2 id="example-title">orders.db-wal, a SQLite log with one bad page</h2>
-        <CrashSlider size={example.size} marks={scan.units} cut={cut} onCut={setCut}
-          label="52 transactions are intact, transaction 53 is damaged, and 11 after it can still be read." />
-        <div className="under-strip">
-          <p aria-live="polite">
-            {whole
-              ? <><b>Transaction 53 is damaged.</b> SQLite would open this database with the first 52 transactions and say nothing about the 11 after them.</>
-              : <><b>Crash after {bytes(cut)}:</b> {kept} of {total} transactions survive{bytesDropped ? `, and ${bytes(bytesDropped)} of a half-written one are dropped.` : '.'}</>}
-          </p>
-          <p className="hint">{whole ? 'Drag the orange line left to crash it earlier.' : <button type="button" className="quiet" onClick={() => setCut(example.size)}>Back to the whole file</button>}</p>
-        </div>
-        <Link href="/open?sample=orders.db-wal" className="more">Open this file in Afterwrite</Link>
-      </div>
+    <section className="ledger" aria-label={title}>
+      <h2>{title}</h2>
+      <p className="total"><b>{number(total)}</b> orders</p>
+      <table>
+        <thead className="unseen"><tr><th>Order</th><th>Customer</th><th>Item</th><th>Price</th></tr></thead>
+        <tbody>
+          {shown.map(([id, customer, item, quantity, cents]) => (
+            <tr key={id} className={id > last ? 'found' : undefined}><td>{id}</td><td>{customer}</td><td>{quantity} × {item}</td><td>{money(cents)}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      {hidden > 0 && <p className="gap">{number(hidden)} orders are not here</p>}
+      <p className="ledger-note">{note}</p>
     </section>
   )
 }
 
-export function Home() {
-  const site = useSite()
+function Hero() {
+  const [cut, setCut] = useState(example.size)
+  const { kept, bytesDropped } = crashAt(scan, cut)
+  const written = example.units.filter((u) => u.end <= cut).length
+  const sqlite = kept ? counts[kept - 1] : before
+  const found = written ? counts[written - 1] : before
+  const missing = found - sqlite
+  const from = Math.max(firstRow, missing ? sqlite - SHARED + 1 : sqlite - LINES + 1)
+  const whole = cut === example.size
+  const later = Math.max(0, written - stop - 1)
   return (
     <>
-      <section className="hero wide">
-        <div>
-          <h1>Your program died while writing. See what the file still holds.</h1>
-          <p>Afterwrite opens the log a crash leaves behind, shows the exact byte where the last good write ends and why, and saves a clean copy. It reads SQLite, Redis and JSON Lines files.</p>
+      <section className="hero">
+        <div className="wide">
+          <h1>SQLite says this database is fine. <span>{newest - counts[stop - 1]} orders are missing.</span></h1>
+          <div className="hero-line">
+            <p>Afterwrite opens the log a crash left behind, shows what was skipped, and saves a clean copy.</p>
+            <DropZone />
+          </div>
         </div>
-        <DropZone />
-      </section>
-      <Example />
-
-      <section className="wide split">
-        <div>
-          <h2>What it does</h2>
-          <ul className="does">
-            <li>Finds the last good write by the same rules the program that wrote the file would use when it restarts.</li>
-            <li>Tells an unfinished write, which is normal after a crash, from damage in the middle, which is not.</li>
-            <li>Shows what is still readable after the damage. For a SQLite database, it lists the rows you would gain or lose by keeping it.</li>
-            <li>Puts a SQLite log back into its database, then checks the result with SQLite itself.</li>
-            <li>Cuts your log at hundreds of points and runs your own program on each piece, so you know it restarts.</li>
-          </ul>
-        </div>
-        <div>
-          <h2>What it can’t do</h2>
-          <ul className="doesnt">
-            <li>Bring back data that never reached the disk. If it isn’t in the file, it is gone.</li>
-            <li>Repair the damaged record itself. It keeps what is whole and leaves out what isn’t.</li>
-            <li>Read a SQLite database file on its own, a Redis RDB snapshot, or logs from Postgres and MySQL.</li>
-            <li>Notice a line of JSON that was changed but is still valid JSON. That format carries no checksum.</li>
-          </ul>
+        <CrashSlider tall size={example.size} marks={scan.units} cut={cut} onCut={setCut}
+          label={`The log orders.db-wal from its first byte to its last. ${stop} transactions are intact, transaction ${stop + 1} is damaged, and ${example.units.length - stop - 1} after it can still be read.`} />
+        <div className="wide strip-words">
+          <p aria-live="polite">
+            {whole
+              ? <><b>orders.db-wal, 64 transactions.</b> Transaction {stop + 1} has a damaged page, so SQLite stops there.</>
+              : <><b>Crash after {bytes(cut)}.</b> SQLite keeps {kept} {kept === 1 ? 'transaction' : 'transactions'}{later ? ` and skips ${later} that can still be read` : bytesDropped ? ` and drops ${bytes(bytesDropped)} of a half-written one` : ''}.</>}
+          </p>
+          <p>{whole ? 'Drag the line to crash it earlier' : <button type="button" className="quiet" onClick={() => setCut(example.size)}>Back to the whole file</button>}</p>
         </div>
       </section>
-
-      <section className="wide">
-        <h2>Four kinds of file</h2>
-        <div className="scroll" tabIndex={0} role="region" aria-label="Kinds of file">
-          <table>
-            <thead><tr><th>File</th><th>Often called</th><th>Kept or dropped as a whole</th><th>Example</th></tr></thead>
-            <tbody>
-              <tr><th>SQLite write-ahead log</th><td><code>app.db-wal</code></td><td>A transaction</td><td><Link href="/open?sample=orders.db-wal">Shop orders</Link></td></tr>
-              <tr><th>Redis append-only file</th><td><code>appendonly.aof</code></td><td>A command, or everything from MULTI to EXEC</td><td><Link href="/open?sample=jobs.aof">Job queue</Link></td></tr>
-              <tr><th>JSON Lines</th><td><code>train.jsonl</code></td><td>A line</td><td><Link href="/open?sample=training.jsonl">Training run</Link></td></tr>
-              <tr><th>Afterwrite log</th><td><code>payments.awlog</code></td><td>A record</td><td><Link href="/open?sample=payments.awlog">Payments</Link></td></tr>
-            </tbody>
-          </table>
-        </div>
-        <p>The last one is our own. If you need a log for a Node program, <Link href="/docs/library">the library</Link> writes one that says a record is saved only after the disk has said so.</p>
-      </section>
-
-      <section className="wide split">
-        <div>
-          <h2>Checked against the real thing</h2>
-          <p>We cut and changed SQLite and Redis files one byte at a time, {number(compared)} versions in all, and compared every answer with SQLite and with Redis’ own checker. They disagreed <b>{proof.sqlite.differences + proof.redis.differences}</b> times.</p>
-          <p>We also killed a program using the Afterwrite log {proof.killed.rounds} times while it was writing. Of the {number(proof.killed.confirmed)} records it had confirmed, <b>{proof.killed.lost}</b> were missing afterwards.</p>
-          <Link href="/docs/testing" className="more">How this was measured</Link>
-        </div>
-        <div>
-          <h2>In your terminal or your assistant</h2>
-          <Code title="Needs Node 22.18 or newer">{`npx ${site}/afterwrite.tgz inspect app.db-wal`}</Code>
-          <p>The command line version has no upload, no account and no 512 MB limit. It also runs as an MCP server, so an AI assistant can look at a broken log with you. There is a <Link href="/docs/api">web API</Link> for everything else.</p>
-        </div>
-      </section>
+      <div className="wide ledgers">
+        <Ledger title="What SQLite opens" total={sqlite} from={from} last={sqlite} hidden={missing} note="Its own integrity check answers “ok”." />
+        <Ledger title="What the file still holds" total={found} from={from} last={sqlite} hidden={0}
+          note={missing ? `${missing} more orders, worth ${money(rows.filter(([id]) => id > sqlite && id <= found).reduce((sum, r) => sum + r[4], 0))}.` : 'The same orders. This crash lost nothing that was saved.'} />
+      </div>
+      <p className="wide after-ledgers"><Link href="/open/recover?sample=orders.db-wal" className="button">Recover this database</Link> <span>It is a sample shop, written by SQLite and then damaged for this page.</span></p>
     </>
   )
 }
+
+const Proof = () => (
+  <section className="proof">
+    <div className="wide">
+      <h2>{differences ? `${number(differences)} different answers` : 'The same answer'} on {number(compared)} damaged files</h2>
+      <Staircase steps={proof.sqlite.steps} cuts={proof.sqlite.cuts} />
+      <p>We cut SQLite and Redis files at every byte, then changed every byte, and asked SQLite and Redis’ own checker what they would keep. <Link href="/docs/testing">How we tested</Link></p>
+      <h2>{number(proof.killed.confirmed)} saved records, {proof.killed.lost} lost</h2>
+      <p>We killed a program {proof.killed.rounds} times while it wrote to <Link href="/docs/library">our own log library</Link>, then counted what was left.</p>
+    </div>
+  </section>
+)
+
+const Files = () => (
+  <section className="wide files">
+    <h2>Four files that didn’t end well</h2>
+    <SampleFiles />
+  </section>
+)
+
+const Terminal = () => (
+  <section className="terminal">
+    <div className="wide">
+      <div>
+        <h2>On the server where it broke</h2>
+        <p>The command line has no 512 MB limit. It can also cut your log at hundreds of points and start your own program on each piece.</p>
+        <p className="actions"><Link href="/docs/command-line">Install the command line</Link><Link href="/docs/mcp">Connect an assistant</Link><Link href="/docs/api">Use the web API</Link></p>
+      </div>
+      <pre tabIndex={0} aria-label="Example of the command line"><code><b>$ afterwrite inspect orders.db-wal</b>{`\n${example.terminal}`}</code></pre>
+    </div>
+  </section>
+)
+
+export const Home = () => (
+  <>
+    <Hero />
+    <Proof />
+    <Files />
+    <Terminal />
+    <section className="wide own-file">
+      <h2>Open the log you are worried about</h2>
+      <DropZone />
+      <p>It can’t bring back data that never reached the disk. <Link href="/limits">See what else it can’t do</Link></p>
+    </section>
+  </>
+)
